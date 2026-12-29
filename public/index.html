@@ -29,8 +29,10 @@
     <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="왼쪽 메뉴 닫기" hidden></button>
     <aside id="app-sidebar" class="sidebar" aria-label="질문 기록과 프로젝트">
       <div class="sidebar-heading"><span class="wordmark" aria-label="AI Collaboration">ac.</span><button id="sidebar-close" class="icon-button" type="button" aria-label="왼쪽 메뉴 접기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true" ><use href="#i-panel"></use></svg></button></div>
+      <button id="new-room" class="sidebar-new" type="button"><svg aria-hidden="true"><use href="#i-pen"></use></svg><span>새 대화</span></button>
       <button id="new-question" class="sidebar-new" type="button"><svg aria-hidden="true" ><use href="#i-pen"></use></svg><span>새 질문</span></button>
       <div class="sidebar-scroll">
+        <section class="room-list-card" aria-labelledby="room-list-title"><div class="section-heading"><h2 id="room-list-title">대화방</h2><span id="room-count" class="count">0</span></div><div id="room-list" class="history-list"></div></section>
         <section class="sidebar-projects" aria-labelledby="sidebar-project-title"><div class="section-heading"><h2 id="sidebar-project-title">프로젝트</h2><button id="sidebar-new-project" class="icon-button small" type="button" aria-label="새 프로젝트 등록"><svg aria-hidden="true" ><use href="#i-plus"></use></svg></button></div><div id="sidebar-project-list" class="sidebar-project-list"><p class="muted empty-history">프로젝트를 불러오는 중입니다.</p></div></section>
         <section class="history-card" aria-labelledby="history-title"><div class="section-heading"><h2 id="history-title">질문 기록</h2><span id="history-count" class="count">0</span></div><label class="sr-only" for="history-project">기록 프로젝트 필터</label><select id="history-project" class="history-project" hidden><option value="current">선택한 프로젝트</option><option value="all">모든 프로젝트</option></select><div id="history-list" class="history-list"><p class="muted empty-history">아직 실행한 질문이 없습니다.</p></div></section>
       </div>
@@ -63,7 +65,29 @@
           <span id="server-state" class="server-state" role="status">연결 중</span>
         </div>
       </header>
-      <section id="mode-section" class="mode-section" aria-label="사용 방식"><div class="mode-switch" role="tablist" aria-label="사용 방식 선택"><button id="mode-question" type="button" role="tab" aria-controls="workspace-surface" class="mode-button is-active" aria-selected="true" aria-pressed="true">일반 질문</button><button id="mode-project" type="button" role="tab" aria-controls="workspace-surface" class="mode-button" aria-selected="false" aria-pressed="false">파일·프로젝트 작업</button></div><p id="mode-hint" class="sr-only">프로젝트 설정 없이 질문만 입력하세요.</p></section>
+      <section id="mode-section" class="mode-section" aria-label="사용 방식"><div class="mode-switch" role="tablist" aria-label="사용 방식 선택"><button id="mode-room" type="button" role="tab" aria-controls="room-surface" class="mode-button" aria-selected="false" aria-pressed="false">대화방</button><button id="mode-question" type="button" role="tab" aria-controls="workspace-surface" class="mode-button is-active" aria-selected="true" aria-pressed="true">일반 질문</button><button id="mode-project" type="button" role="tab" aria-controls="workspace-surface" class="mode-button" aria-selected="false" aria-pressed="false">파일·프로젝트 작업</button></div><p id="mode-hint" class="sr-only">프로젝트 설정 없이 질문만 입력하세요.</p></section>
+      <div id="room-surface" class="workspace-surface room-surface" role="tabpanel" aria-labelledby="mode-room" hidden>
+        <header id="room-header" class="room-header" hidden><div class="room-heading"><h1 id="room-title"></h1><p id="room-meta"></p></div><button id="room-delete" class="button button-danger-quiet button-small" type="button">대화 삭제</button></header>
+        <div id="room-scroll" class="workspace-scroll">
+          <section id="room-empty" class="conversation-empty room-empty"><h1>셋이 함께 이야기해요</h1><p>주제를 적으면 Claude와 GPT가 서로 넘겨받으며 이어갑니다.</p>
+            <label id="room-project-field" class="room-project-field"><span>참고할 프로젝트</span><select id="room-project"><option value="">연결 안 함</option></select></label>
+            <p id="room-project-hint" class="field-hint" hidden>두 AI가 이 폴더를 읽기만 합니다. 파일은 수정하지 않습니다.</p>
+          </section>
+          <div id="room-messages" class="room-messages" role="log" aria-label="대화 내용"></div>
+        </div>
+        <section class="request-card" aria-label="메시지 입력">
+          <div id="room-status" class="room-status" role="status" hidden><span id="room-status-text"></span><button id="room-continue" class="button button-secondary button-small" type="button" hidden></button></div>
+          <form id="room-form"><div class="composer-box">
+            <label class="sr-only" for="room-input">메시지</label><textarea id="room-input" class="composer-input" rows="2" maxlength="20000" placeholder="무엇을 함께 해볼까요?"></textarea>
+            <div class="composer-toolbar">
+              <div class="room-mentions" role="group" aria-label="답할 AI 지정"><button type="button" data-mention="@Claude">@Claude</button><button type="button" data-mention="@GPT">@GPT</button></div>
+              <div id="room-models"></div>
+              <label class="room-turns"><span>주고받기</span><select id="room-turns"><option value="1">한 번씩 확인</option><option value="4">최대 4번</option><option value="6" selected>최대 6번</option><option value="10">최대 10번</option></select></label>
+              <div class="action-row"><button id="room-stop" class="button button-stop icon-button" type="button" aria-label="답변 중단" hidden><svg aria-hidden="true"><use href="#i-stop"></use></svg></button><button id="room-send" class="button button-primary send-button" type="submit" aria-label="보내기" disabled><svg aria-hidden="true"><use href="#i-arrow"></use></svg></button></div>
+            </div>
+          </div><p id="room-hint" class="start-hint" aria-live="polite"></p><div id="room-error" class="inline-error" role="alert" hidden></div></form>
+        </section>
+      </div>
       <div id="workspace-surface" class="workspace-surface" role="tabpanel" aria-labelledby="mode-question">
         <div class="workspace-scroll" id="conversation-scroll">
           <div class="workspace-content">

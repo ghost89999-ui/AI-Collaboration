@@ -215,9 +215,9 @@ body[data-mode="question"] .request-project { display: none; }
 .project-workflow button { padding: 3px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .project-workflow button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px #00000014; }
 .project-workflow button:hover:not(:disabled) { color: var(--ink); }
-#task { display: block; border: 0; border-radius: 0; background: transparent; width: 100%; min-height: 48px; max-height: 180px; padding: 0 2px; resize: vertical; font-size: 14px; line-height: 1.7; }
-#task:focus-visible { outline: none; }
-#task::placeholder { color: var(--muted); opacity: 1; }
+#task, .composer-input { display: block; border: 0; border-radius: 0; background: transparent; width: 100%; min-height: 48px; max-height: 180px; padding: 0 2px; resize: vertical; font-size: 14px; line-height: 1.7; }
+#task:focus-visible, .composer-input:focus-visible { outline: none; }
+#task::placeholder, .composer-input::placeholder { color: var(--muted); opacity: 1; }
 .composer-toolbar { display: flex; align-items: center; gap: 12px; padding-top: 8px; }
 .composer-model { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .composer-model svg { width: 14px; height: 14px; }
@@ -562,3 +562,61 @@ body.sidebar-collapsed #sidebar-toggle { display: inline-flex; }
   .model-provider-fields { grid-template-columns: minmax(0,1fr) 96px; }
 }
 @media(max-width:600px) { .path-browser { padding: 16px; } .path-browser-location { flex-wrap: wrap; } .path-browser-location input { flex-basis:100%; } }
+
+/* Conversation rooms */
+body[data-view="room"] :is(#new-question, .sidebar-projects, .history-card),
+body[data-view="work"] :is(#new-room, .room-list-card) { display: none; }
+.room-surface { --claude: #b4633d; --gpt: #28784f; }
+.room-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: var(--content-width); margin: 0 auto; padding: 8px 28px; }
+.room-heading { min-width: 0; }
+.room-heading h1 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-heading p { font-size: 11px; color: var(--muted); }
+.room-empty { height: 100%; padding-inline: 28px; }
+.room-project-field { display: flex; align-items: center; gap: 10px; margin-top: 22px; font-size: 12px; color: var(--muted); }
+.room-project-field select { max-width: 240px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.room-messages { display: flex; flex-direction: column; gap: 22px; width: 100%; max-width: var(--content-width); margin: 0 auto; padding: 16px 28px 26px; }
+.room-messages:empty { display: none; }
+.room-message { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.room-message[data-from="user"] { justify-content: flex-end; }
+.room-message[data-from="claude"] { --actor: var(--claude); --actor-tint: #fbf3ee; }
+.room-message[data-from="codex"] { --actor: var(--gpt); --actor-tint: #eff6f2; }
+.room-body { min-width: 0; max-width: 100%; }
+.room-message:not([data-from="user"]) .room-body { flex: 1; }
+.room-message[data-from="user"] .room-body { max-width: 85%; }
+.room-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--actor); color: #fff; font-size: 13px; font-weight: 600; }
+.room-name { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; font-size: 13px; }
+.room-name strong { color: var(--actor); }
+.room-name time { font-size: 11px; color: var(--muted); }
+.room-copy { margin-left: auto; padding: 2px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; }
+.room-copy:hover { background: var(--hover); color: var(--ink); }
+.room-bubble { width: fit-content; max-width: 100%; padding: 11px 15px; border-radius: 4px 16px 16px 16px; background: var(--actor-tint); overflow-wrap: anywhere; }
+.room-bubble.final-answer { font-size: 14px; line-height: 1.75; }
+.room-bubble.final-answer > :last-child { margin-bottom: 0; }
+.room-bubble.final-answer :is(h2, h3) { font-size: 16px; }
+.room-bubble.final-answer :is(code, pre) { background: #ffffffb8; }
+.room-bubble.final-answer pre code { background: transparent; }
+.room-message[data-from="user"] .room-bubble { background: #f0f0f2; border-radius: 16px 4px 16px 16px; white-space: pre-wrap; }
+.room-handoff { margin-top: 8px; padding-left: 11px; border-left: 2px solid var(--to, #b5b6bc); font-size: 13px; overflow-wrap: anywhere; }
+.room-handoff[data-to="claude"] { --to: var(--claude); }
+.room-handoff[data-to="codex"] { --to: var(--gpt); }
+.room-handoff strong { color: var(--to, var(--muted)); }
+.room-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.room-activity { margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.room-activity summary { width: fit-content; max-width: 100%; cursor: pointer; overflow-wrap: anywhere; }
+.room-activity ul { max-height: 220px; margin: 6px 0; padding-left: 18px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.room-typing { display: flex; gap: 5px; padding: 15px; }
+.room-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--actor); animation: room-typing 1.2s infinite; }
+.room-typing i:nth-child(2) { animation-delay: .15s; }
+.room-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes room-typing { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+.room-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin: 0 6px 8px; font-size: 12px; color: var(--muted); }
+.room-mentions { display: flex; gap: 4px; }
+.room-mentions button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); font-size: 11px; }
+.room-mentions button:hover { background: var(--hover); }
+.room-turns { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.room-turns select { padding: 4px 2px; border: 0; background: transparent; color: var(--ink); font-size: 11px; }
+@media (max-width: 600px) {
+  .room-header, .room-messages { padding-inline: 16px; }
+  .room-surface .composer-toolbar { flex-wrap: wrap; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .room-typing i { animation: none; opacity: .6; } }

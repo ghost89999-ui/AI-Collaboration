@@ -2,7 +2,10 @@
 
 - This folder is the sole active application source and installation. Keep it portable: paths are relative to `__dirname` / `$PSScriptRoot`, never a fixed client project or product name.
 - `server.cjs` orchestrates installed Codex CLI and Claude Code. `project-store.cjs` owns optional per-project settings. `public/` is the browser interface.
-- General questions are the default mode. They require no project, work folder, latest source or rules files. Do not import selected project paths, criteria or OnePros instructions into question prompts.
+- Conversation rooms are the default view. The user, GPT and Claude share one saved transcript in `rooms/<id>/room.json`; each reply ends with a `NEXT:` line that hands the turn to the other AI or back to the user. Keep automatic turns bounded, let the user interject or stop, and pass full messages rather than summaries. Room turns are read-only, including when a project folder is linked. Only one room or run is active at a time.
+- Installed updaters accept only the exact `UPDATE_FILES` list, so new runtime code goes into existing files. Adding a runtime file breaks in-app updates for current installations.
+- Run `node --test tests/room.test.cjs` after changing rooms. It uses mock CLIs and makes no model calls.
+- General questions remain a separate mode. They require no project, work folder, latest source or rules files. Do not import selected project paths, criteria or other projects' instructions into question prompts.
 - A question normally uses one review cycle: GPT draft, Claude review, GPT final answer. Additional cycles are optional and bounded. Run question CLIs read-only in isolated scratch workspaces, without project file access or write/execute tools. Only actually consulted sources may be described as consulted; model agreement is not independent fact verification.
 - Question completion means the answer received mutual model review (`reviewed`, scope `model_review`), not execution or factual verification. Preserve `verified:false` and do not report a model-only answer as externally verified.
 - File/project work remains a separate optional mode. `projects/index.json` persists user-selected work folders, explicit latest source paths, criteria files/text and optional structured build/verification commands. Never infer the latest source from filename order or another chat's memory.

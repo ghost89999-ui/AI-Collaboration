@@ -1,0 +1,32 @@
+'use strict';
+// Stands in for Codex CLI and Claude Code. No network, no accounts, no paid calls.
+// The last user message picks the behavior: "느리게" delays, "실패" exits with an error, "끝" hands back to the user.
+const fs = require('node:fs');
+const [provider, ...args] = process.argv.slice(2);
+const print = value => process.stdout.write(JSON.stringify(value)+'\n');
+
+if (args.includes('--version')) console.log('mock 1.0.0');
+else if (args[0] === 'login') console.log('Logged in using ChatGPT');
+else if (args[0] === 'auth') print({loggedIn:true,authMethod:'claude.ai',email:'mock@example.invalid',subscriptionType:'pro'});
+else {
+  const prompt = fs.readFileSync(0,'utf8');
+  if (process.env.MOCK_LOG) fs.appendFileSync(process.env.MOCK_LOG,JSON.stringify({provider,args,cwd:process.cwd(),prompt})+'\n');
+  const history = prompt.split('[대화 기록]\n').at(-1).split('\n').map(line=>{ try { return JSON.parse(line); } catch { return {}; } });
+  const request = history.filter(item=>item.from === '사용자').at(-1)?.text || '';
+  const self = provider === 'codex' ? 'GPT' : 'Claude', peer = self === 'GPT' ? 'CLAUDE' : 'GPT';
+  const turn = history.filter(item=>['GPT','Claude'].includes(item.from)).length + 1;
+  const ending = request.includes('끝') ? 'NEXT: USER | 확인해 주세요' : `NEXT: ${peer} | ${turn}번 내용을 검토해줘`;
+  const body = `**${self}**의 ${turn}번째 의견입니다.\n\n- 요청: ${request}`;
+  if (request.includes('실패')) { process.stderr.write('모의 오류'); process.exit(1); }
+  if (provider === 'claude') print({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:body.slice(0,18)}}});
+  setTimeout(()=>{
+    const text = body+'\n\n'+ending;
+    if (provider === 'claude') {
+      print({type:'assistant',message:{model:'claude-mock-1',content:[{type:'text',text}]}});
+      print({type:'result',subtype:'success',result:text,usage:{input_tokens:10,output_tokens:5}});
+    } else {
+      print({type:'item.completed',item:{type:'agent_message',text}});
+      print({type:'turn.completed',usage:{input_tokens:10,output_tokens:5}});
+    }
+  },request.includes('느리게') ? 1500 : 20);
+}
