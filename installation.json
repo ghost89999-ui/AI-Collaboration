@@ -1,0 +1,39 @@
+{
+    "application":  "ai-collaboration-gpt",
+    "distribution":  "Windows portable source package",
+    "release":  "20261102",
+    "createdAtUtc":  "2026-11-02T07:43:29.2628050Z",
+    "entryPoint":  "협업툴-시작-gpt.cmd",
+    "firstRun":  "처음시작하기-gpt.txt",
+    "environmentCheck":  "환경확인-gpt.cmd",
+    "runtimeRequirement":  "Node.js 22+ LTS; Windows Codex CLI and Claude Code; individual account sign-in",
+    "defaultMode":  "question",
+    "availableModes":  [
+                           "question",
+                           "project"
+                       ],
+    "includedCredentials":  false,
+    "includedHistory":  false,
+    "modelCallsDuringPackaging":  0,
+    "files":  {
+                  "server.cjs":  "a39fae90959f0e35e4700e9faedec1b8f65088a23493a52e550cfcedc1fd646b",
+                  "project-store.cjs":  "d9ce7827a53268bfa812743ea65403c41ab63a99db18657b3411a3e732c432ad",
+                  "credential-metadata.cjs":  "351a14173ceb07ebe03f615f7d8d6c22bc5373c9f98016a97438cfd2f7c492f9",
+                  "cli-discovery.cjs":  "d58df47ade37bf9cfc37df289851abb335541795f57fb20628ad9e16136f2096",
+                  "check-environment.cjs":  "b33a2877e838dd49ba9f88183e5ec579c50c1d6f66101e6ce30ab16b7464c898",
+                  "public/index.html":  "d8307e25a51948a7374dfb500e70621c9720812c35621a96aed625c00f379656",
+                  "public/app.js":  "4962bc81391e167dd3234c479118ecb07232aba75b8f9330d2e4850c863859a0",
+                  "public/styles.css":  "523f3c44f55b4c27bb8f5b6e7bcec7130ddfc94556f33e6700b6ecb6de26e9f7",
+                  "start-gpt.ps1":  "16834483996f87a89b87941532473d43a2e75981b9eab5f38dc8a25e2449a68c",
+                  "stop-gpt.ps1":  "fe4a1b571438231e5929bea60fe3d606639fdbb3b04afdaf93abb9779c37950f",
+                  "setup-gpt.ps1":  "42f61e43ce3726487d6af8a653fde9f5a13329f369fe3c6adb6abf82bc70452b",
+                  "협업툴-시작-gpt.cmd":  "5e15f1357bfb9af78f1ed97d9db869886c6f145220bb326e58b11f2cf6a57733",
+                  "협업툴-종료-gpt.cmd":  "83b0551820cf8f1105a4b8a5caba5f3accb7e0e5acafc95a0a3bd5b7737f21e0",
+                  "환경확인-gpt.cmd":  "b3bf2b8de2da8301c6bd1462a8b95225088404480bcdcb81056f04aadc1a02b8",
+                  "도구로그인-gpt.cmd":  "40fd07061839451c1157ebc483d4028e1ecf0330e7a2ea496aa118afd7e91d1c",
+                  "처음시작하기-gpt.txt":  "f8170734232932482d46e1fed20d5e0046f954eb1edb7e1abb497c0a45a67298",
+                  "사용방법-gpt.txt":  "6fc7832ed354f6bac5ff021b6592a1524a0763b0c0647d262ff8f98f5a302321",
+                  "AGENTS.md":  "a8ec39203df629de6731d68cb9f048d5dc3ab18616bdee82d79c0edbf6604342",
+                  ".gitignore":  "2b8d2a1af171f4a78cbfe7960080e4745f169bafaae3efb908d5daa3b18a4d16"
+              }
+}
