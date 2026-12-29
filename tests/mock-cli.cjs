@@ -1,6 +1,7 @@
 'use strict';
 // Stands in for Codex CLI and Claude Code. No network, no accounts, no paid calls.
 // The last user message picks the behavior: "느리게" delays, "실패" exits with an error, "끝" hands back to the user.
+// "수정" edits app.txt in the working folder, "명령" asks the app to run a command, "메모" rewrites the shared memo.
 const fs = require('node:fs');
 const [provider, ...args] = process.argv.slice(2);
 const print = value => process.stdout.write(JSON.stringify(value)+'\n');
@@ -18,9 +19,16 @@ else {
   const ending = request.includes('끝') ? 'NEXT: USER | 확인해 주세요' : `NEXT: ${peer} | ${turn}번 내용을 검토해줘`;
   const body = `**${self}**의 ${turn}번째 의견입니다.\n\n- 요청: ${request}`;
   if (request.includes('실패')) { process.stderr.write('모의 오류'); process.exit(1); }
+  if (request.includes('수정')) {
+    fs.appendFileSync('app.txt',self+'\n');
+    fs.writeFileSync(self+'.txt','new\n');
+  }
+  const answered = prompt.includes('"result":"실행됨"');
+  const command = request.includes('검증') ? 'verify' : 'echo ok> made.txt && echo mock-output';
+  const closing = [request.includes('메모') ? `<memo>\n## 결정\n- ${self}가 정리\n</memo>` : '',request.includes('명령') && !answered ? 'RUN: '+command : '',ending].filter(Boolean).join('\n');
   if (provider === 'claude') print({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:body.slice(0,18)}}});
   setTimeout(()=>{
-    const text = body+'\n\n'+ending;
+    const text = body+'\n\n'+closing;
     if (provider === 'claude') {
       print({type:'assistant',message:{model:'claude-mock-1',content:[{type:'text',text}]}});
       print({type:'result',subtype:'success',result:text,usage:{input_tokens:10,output_tokens:5}});

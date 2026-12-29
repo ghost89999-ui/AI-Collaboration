@@ -1276,7 +1276,10 @@
     const select = $('room-project'), selected = select.value;
     select.replaceChildren(new Option('연결 안 함', ''), ...state.projects.map(project => new Option(project.name, project.id)));
     select.value = state.projects.some(project => project.id === selected) ? selected : '';
-    $('room-project-field').hidden = !state.projects.length; $('room-project-hint').hidden = !select.value;
+    $('room-project-field').hidden = !state.projects.length; $('room-project-write').hidden = !select.value;
+    const link = $('room-link-project'), linked = link.value;
+    link.replaceChildren(new Option('프로젝트 선택', ''), ...state.projects.map(project => new Option(project.name, project.id)));
+    link.value = state.projects.some(project => project.id === linked) ? linked : '';
   }
   function syncRooms(response) {
     room.list = Array.isArray(response.rooms) ? response.rooms : [];
@@ -1293,16 +1296,64 @@
     $('room-stop').hidden = !running; $('room-stop').disabled = stopping || room.busy;
     $('room-input').placeholder = running ? '끼어들어 말하기 · 지금 답변이 끝나면 바로 반영합니다' : data ? '이어서 말하기' : '무엇을 함께 해볼까요?';
     $('room-delete').disabled = running || room.busy;
+    $('room-access').disabled = $('room-link-apply').disabled = running || room.busy;
+    for (const button of document.querySelectorAll('#room-messages [data-idle-only]')) button.disabled = running || room.busy || elsewhere;
     $('room-hint').textContent = !state.online ? '중계 프로그램 연결을 확인하고 있습니다.' : !toolsReady() ? '왼쪽 연결 상태에서 두 AI의 로그인을 확인해주세요.' : !modelSettingsReady() ? '두 AI의 모델 설정을 확인해주세요.' : elsewhere ? '다른 작업이나 대화가 끝나면 보낼 수 있습니다.' : '@Claude나 @GPT를 쓰면 먼저 답할 AI를 정할 수 있습니다.';
-    const last = data && data.messages.findLast(message => message.from !== 'user'), paused = Boolean(data && !running && data.next);
+    const last = data && data.messages.findLast(message => message.from === 'claude' || message.from === 'codex'), pending = data && data.messages.some(message => message.kind === 'command' && message.status === 'pending'), command = running && data.messages.findLast(message => message.kind === 'command' && message.status === 'running'), paused = Boolean(data && !running && data.next);
     $('room-status').hidden = !running && !paused;
-    $('room-continue').hidden = !paused; $('room-continue').disabled = !ready || room.busy || elsewhere;
-    if (running) $('room-status-text').textContent = stopping ? '답변을 중단하고 있습니다.' : `${roomNames[data.next] || 'AI'}가 답하는 중 · ${Math.min(data.turns + 1, data.maxTurns)}/${data.maxTurns}번째`;
+    $('room-continue').hidden = !paused || pending; $('room-continue').disabled = !ready || room.busy || elsewhere;
+    if (running) $('room-status-text').textContent = stopping ? '답변을 중단하고 있습니다.' : command ? '명령을 실행하는 중' : `${roomNames[data.next] || 'AI'}가 답하는 중 · ${Math.min(data.turns + 1, data.maxTurns)}/${data.maxTurns}번째`;
     if (paused) {
       const retry = last && last.status !== 'completed';
-      $('room-status-text').textContent = retry ? `${roomNames[data.next]}의 답변이 끝나지 않았습니다.` : `${roomNames[data.next]}에게 넘기기 전에 멈췄습니다.`;
+      $('room-status-text').textContent = pending ? '명령 실행을 허용할지 정해주세요.' : retry ? `${roomNames[data.next]}의 답변이 끝나지 않았습니다.` : `${roomNames[data.next]}에게 넘기기 전에 멈췄습니다.`;
       $('room-continue').textContent = retry ? '다시 답하기' : `${roomNames[data.next]}에게 넘기기`;
     }
+  }
+  function roomElement(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
+  function roomButton(text, className, action) { const button = roomElement('button', 'button button-small ' + className, text); button.type = 'button'; button.addEventListener('click', action); return button; }
+  function roomPost(route, body) { return api('/api/rooms/' + encodeURIComponent(room.id) + '/' + route, body, 'POST', 90000); }
+  async function loadRoomDiff(details, message, index) {
+    const target = details.querySelector('.room-diff'); target.textContent = '불러오는 중입니다.';
+    try {
+      const diff = await api(`/api/rooms/${encodeURIComponent(room.id)}/diff?message=${encodeURIComponent(message.id)}&index=${index}`);
+      if (diff.unavailable) { target.textContent = diff.unavailable; return; }
+      const rows = diff.rows.map(([type, text]) => { const row = roomElement('span', 'diff-row', type === '~' ? '⋯' : type + ' ' + text); row.dataset.type = { '+': 'add', '-': 'remove', '~': 'gap' }[type] || 'same'; return row; });
+      if (!rows.length) { target.textContent = '내용이 비어 있습니다.'; return; }
+      if (diff.truncated) rows.push(roomElement('span', 'diff-row', '이후 내용은 길어서 생략했습니다.'));
+      target.replaceChildren(...rows);
+      details.querySelector('.room-diff-count').textContent = `+${diff.added} −${diff.removed}`;
+    } catch (error) { target.textContent = error.message; }
+  }
+  function roomChangesNode(message) {
+    const box = roomElement('div', 'room-changes'), head = roomElement('div', 'room-changes-head');
+    head.append(roomElement('strong', '', `파일 ${message.changes.length}개 바뀜${message.undone ? ' · 되돌림' : ''}`));
+    const undo = roomButton(message.undone ? '다시 적용' : '되돌리기', 'button-secondary', () => roomAction(() => roomPost('undo', { messageId: message.id, undone: !message.undone })));
+    undo.dataset.idleOnly = ''; head.append(undo); box.append(head);
+    message.changes.slice(0, 100).forEach((change, index) => {
+      const details = roomElement('details', 'room-change'), summary = roomElement('summary'), kind = !change.before && !change.untracked ? '추가' : !change.after && !change.untracked ? '삭제' : '수정';
+      summary.append(roomElement('span', 'room-change-kind', kind), roomElement('span', 'room-change-path', change.path), roomElement('span', 'room-diff-count', ''));
+      details.append(summary, roomElement('pre', 'room-diff', ''));
+      details.addEventListener('toggle', () => { if (details.open && !details.dataset.loaded) { details.dataset.loaded = 'yes'; void loadRoomDiff(details, message, index); } });
+      box.append(details);
+    });
+    if (message.changes.length > 100) box.append(roomElement('p', 'room-note', `외 ${message.changes.length - 100}개`));
+    return box;
+  }
+  function roomCommandNode(message) {
+    const box = roomElement('div', 'room-command'); box.dataset.status = message.status;
+    const failed = message.status === 'completed' && message.exitCode !== 0;
+    const titles = { pending: `${roomNames[message.by]}가 명령 실행을 요청했습니다`, running: '명령을 실행하고 있습니다', completed: failed ? `명령이 오류로 끝났습니다 (종료 코드 ${message.exitCode})` : '명령이 정상 종료했습니다 (종료 코드 0)', failed: '명령을 실행하지 못했습니다', stopped: '명령을 중단했습니다', denied: '명령 실행을 거절했습니다', skipped: '명령을 실행하지 않고 넘어갔습니다' };
+    const title = roomElement('strong', '', titles[message.status]); if (failed || message.status === 'failed') title.className = 'is-failed';
+    box.append(title, roomElement('pre', 'room-command-text', message.command));
+    if (message.status === 'pending') {
+      const decide = decision => roomAction(() => roomPost('command', { messageId: message.id, decision, modelSettings: state.modelSettings }));
+      const actions = roomElement('div', 'room-command-actions');
+      actions.append(roomButton('실행 허용', 'button-primary', () => decide('allow')), roomButton('이 대화에서 항상 허용', 'button-secondary', () => decide('always')), roomButton('거절', 'button-quiet', () => decide('deny')));
+      for (const button of actions.children) button.dataset.idleOnly = '';
+      box.append(actions, roomElement('p', 'room-note', '명령은 내 PC에서 내 권한으로 실행되며, 작업 폴더 밖에도 영향을 줄 수 있습니다. 내용을 확인하고 허용해주세요.'));
+    }
+    if (message.output) { const details = roomElement('details', 'room-activity'); details.open = failed || message.status === 'failed'; details.append(roomElement('summary', '', '실행 결과 보기'), roomElement('pre', 'room-output', message.output)); box.append(details); }
+    return box;
   }
   function roomMessageNode(message) {
     const node = document.createElement('article'); node.className = 'room-message'; node.dataset.from = message.from;
@@ -1310,6 +1361,12 @@
     if (message.from === 'user') {
       const text = document.createElement('p'); text.className = 'room-bubble'; text.textContent = message.text; body.append(text); node.append(body);
       return node;
+    }
+    if (message.from === 'system') {
+      if (message.kind === 'command') body.append(roomCommandNode(message)); else body.append(roomElement('p', 'room-notice', message.text));
+      if (message.changes && message.changes.length) body.append(roomChangesNode(message));
+      if (message.changeError) body.append(roomElement('p', 'inline-error', message.changeError));
+      node.append(body); return node;
     }
     const avatar = document.createElement('span'); avatar.className = 'room-avatar'; avatar.textContent = message.from === 'codex' ? 'G' : 'C'; avatar.setAttribute('aria-hidden', 'true');
     const head = document.createElement('div'); head.className = 'room-name';
@@ -1332,6 +1389,9 @@
     if (message.text) { const text = document.createElement('div'); text.className = 'room-bubble final-answer'; renderAnswer(message.text, text); body.append(text); }
     if (message.status === 'running' && !message.text) { const typing = document.createElement('div'); typing.className = 'room-bubble room-typing'; typing.setAttribute('aria-label', '답변 작성 중'); typing.append(document.createElement('i'), document.createElement('i'), document.createElement('i')); body.append(typing); }
     if (message.error) { const error = document.createElement('p'); error.className = message.status === 'stopped' ? 'room-note' : 'inline-error'; error.textContent = message.error; body.append(error); }
+    if (message.changes && message.changes.length) body.append(roomChangesNode(message));
+    if (message.changeError) body.append(roomElement('p', 'inline-error', message.changeError));
+    if (message.memoUpdated) body.append(roomElement('p', 'room-note', '공유 메모를 고쳤습니다.'));
     if (message.status === 'completed' && message.note && message.note !== message.text) {
       const handoff = document.createElement('p'); handoff.className = 'room-handoff'; handoff.dataset.to = message.next || 'user';
       const to = document.createElement('strong'); to.textContent = `→ ${message.next ? roomNames[message.next] : '나'}에게`;
@@ -1345,7 +1405,7 @@
     if (previous && previous.signature === signature) return;
     const node = roomMessageNode(message);
     if (previous) {
-      const open = previous.node.querySelector('details[open]'); if (open && node.querySelector('details')) node.querySelector('details').open = true;
+      const open = previous.node.querySelector('.room-activity[open]'), next = node.querySelector('.room-activity'); if (open && next) next.open = true;
       previous.node.replaceWith(node);
     } else $('room-messages').append(node);
     room.nodes.set(message.id, { node, signature });
@@ -1360,11 +1420,35 @@
     if (data) {
       $('room-title').textContent = data.title;
       const usage = data.usage && data.usage.totalTokens;
-      $('room-meta').textContent = [data.projectName ? `${data.projectName} 폴더 읽기 전용` : '', usage ? `누적 ${tokenNumber(usage)} 토큰` : '', data.persistenceWarning].filter(Boolean).join(' · ');
+      $('room-meta').textContent = [data.projectName ? `${data.projectName} 폴더 ${data.canWrite ? '수정 가능' : '읽기 전용'}` : '', usage ? `누적 ${tokenNumber(usage)} 토큰` : '', data.persistenceWarning].filter(Boolean).join(' · ');
       $('room-meta').title = data.workDir || '';
     }
+    renderRoomPanel();
     renderRoomControls();
   }
+  function renderRoomPanel() {
+    const data = room.data, open = Boolean(data) && room.panelOpen;
+    $('room-panel').hidden = !open; $('room-panel-toggle').setAttribute('aria-expanded', String(open));
+    if (!data) return;
+    const memo = data.memo && data.memo.text || '';
+    if (room.memoShown !== memo) {
+      room.memoShown = memo;
+      if (memo) renderAnswer(memo, $('room-memo')); else $('room-memo').replaceChildren(roomElement('p', 'muted', '목표, 결정, 할 일이 생기면 두 AI가 정리합니다.'));
+    }
+    $('room-folder').textContent = data.workDir || '연결한 프로젝트가 없습니다.';
+    $('room-link').hidden = Boolean(data.workDir) || !state.projects.length;
+    $('room-access-field').hidden = !data.workDir; $('room-access').checked = data.canWrite;
+    const files = new Map();
+    for (const message of data.messages) if (!message.undone) for (const change of message.changes || []) files.set(change.path, message.id);
+    const signature = JSON.stringify([...files]);
+    if (room.filesSignature === signature) return;
+    room.filesSignature = signature; $('room-files-count').textContent = String(files.size);
+    $('room-files').replaceChildren(...[...files].slice(0, 100).map(([path, id]) => {
+      const item = roomElement('li'), button = roomElement('button', '', path); button.type = 'button'; button.title = '바꾼 메시지로 이동';
+      button.addEventListener('click', () => { const entry = room.nodes.get(id); if (entry) entry.node.scrollIntoView({ block: 'center' }); }); item.append(button); return item;
+    }));
+  }
+  function closeMemoEditor() { $('room-memo-form').hidden = true; $('room-memo').hidden = false; $('room-memo-edit').hidden = false; }
   function onRoomEvent(payload) {
     if (payload.type === 'snapshot') { room.data = payload.room; followRoom(() => payload.room.messages.forEach(putRoomMessage)); }
     else if (!room.data) return;
@@ -1379,7 +1463,7 @@
   function openRoom(id) {
     if (id && id === room.id) return;
     if (room.stream) room.stream.close();
-    Object.assign(room, { id: id || null, data: null, stream: null, listSignature: '' }); room.nodes.clear();
+    Object.assign(room, { id: id || null, data: null, stream: null, listSignature: '', memoShown: null, filesSignature: null }); room.nodes.clear(); closeMemoEditor();
     $('room-messages').replaceChildren(); $('room-delete').dataset.confirm = ''; $('room-delete').textContent = '대화 삭제';
     if (id) {
       const stream = room.stream = new EventSource('/api/rooms/' + encodeURIComponent(id) + '/events');
@@ -1402,7 +1486,7 @@
     const id = room.id, value = $('room-input').value;
     roomAction(async () => {
       const payload = { text: value, ...roomPayload() };
-      if (!id && $('room-project').value) payload.projectId = $('room-project').value;
+      if (!id && $('room-project').value) Object.assign(payload, { projectId: $('room-project').value, access: $('room-new-access').checked ? 'write' : 'read' });
       const response = await api(id ? '/api/rooms/' + encodeURIComponent(id) + '/messages' : '/api/rooms', payload, 'POST', 90000);
       if (room.drafts[id || 'new'] === value) saveRoomDraft(id, '');
       if (room.id !== id) return;
@@ -1425,8 +1509,16 @@
     if (button.dataset.confirm !== 'yes') { button.dataset.confirm = 'yes'; button.textContent = '정말 삭제할까요?'; return; }
     roomAction(async () => { await api('/api/rooms/' + encodeURIComponent(id), {}, 'DELETE'); saveRoomDraft(id, ''); if (room.id === id) openRoom(null); });
   });
-  $('room-project').addEventListener('change', () => { $('room-project-hint').hidden = !$('room-project').value; });
+  $('room-project').addEventListener('change', () => { $('room-project-write').hidden = !$('room-project').value; });
   $('new-room').addEventListener('click', () => { openRoom(null); closeMobileSidebar(); $('room-input').focus({ preventScroll: true }); });
+  room.panelOpen = matchMedia('(min-width: 1200px)').matches;
+  $('room-panel-toggle').addEventListener('click', () => { room.panelOpen = !room.panelOpen; renderRoomPanel(); });
+  $('room-panel').addEventListener('keydown', event => { if (event.key === 'Escape' && matchMedia('(max-width: 1199px)').matches) { room.panelOpen = false; renderRoomPanel(); $('room-panel-toggle').focus(); } });
+  $('room-memo-edit').addEventListener('click', () => { $('room-memo-input').value = room.data && room.data.memo ? room.data.memo.text : '## 목표\n\n## 결정\n\n## 할 일\n'; $('room-memo-form').hidden = false; $('room-memo').hidden = true; $('room-memo-edit').hidden = true; $('room-memo-input').focus(); });
+  $('room-memo-cancel').addEventListener('click', closeMemoEditor);
+  $('room-memo-form').addEventListener('submit', event => { event.preventDefault(); roomAction(async () => { await roomPost('memo', { text: $('room-memo-input').value }); closeMemoEditor(); }); });
+  $('room-access').addEventListener('change', () => { const access = $('room-access').checked ? 'write' : 'read'; roomAction(async () => { try { await roomPost('settings', { access }); } finally { renderRoomPanel(); } }); });
+  $('room-link-apply').addEventListener('click', () => { const projectId = $('room-link-project').value; if (projectId) roomAction(() => roomPost('settings', { projectId, access: 'read' })); });
   $('mode-room').addEventListener('click', () => setView('room'));
   for (const mode of ['question', 'project']) $('mode-' + mode).addEventListener('click', () => setView('work'));
 

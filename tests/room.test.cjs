@@ -8,6 +8,7 @@ const {spawn} = require('node:child_process');
 
 const root = path.join(__dirname,'..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'ai-room-'));
+const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(),'ai-room-projects-'));
 const log = path.join(temp,'calls.jsonl');
 const config = path.join(temp,'cli.json');
 const mock = path.join(__dirname,'mock-cli.cjs');
@@ -47,7 +48,7 @@ before(async()=>{
   fs.writeFileSync(config,JSON.stringify({codex:{command:process.execPath,args:[mock,'codex']},claude:{command:process.execPath,args:[mock,'claude']}}));
   await start();
 });
-after(async()=>{ await stop(); fs.rmSync(temp,{recursive:true,force:true}); });
+after(async()=>{ await stop(); for (const dir of [temp,projectsDir]) fs.rmSync(dir,{recursive:true,force:true}); });
 
 test('the AIs hand turns to each other up to the limit, then continue on request', async()=>{
   const id = await create('주제를 검토해줘',{maxTurns:3});
@@ -120,6 +121,108 @@ test('a linked project is read-only for both AIs', async()=>{
   assert.ok(!claude.args.includes('--json-schema'));
   assert.equal(codex.args[codex.args.indexOf('--sandbox')+1],'read-only');
   for (const item of [claude,codex]) assert.equal(fs.realpathSync(item.cwd),fs.realpathSync(workDir));
+});
+
+let projectCount = 0;
+async function createProject(files, extra = {}) {
+  const workDir = path.join(projectsDir,'project-'+(++projectCount));
+  fs.mkdirSync(workDir);
+  for (const [name,text] of Object.entries(files)) fs.writeFileSync(path.join(workDir,name),text);
+  const {status,data} = await call('/api/projects',{workDir,...extra});
+  assert.equal(status < 300,true,JSON.stringify(data));
+  return {workDir,read:name=>fs.readFileSync(path.join(workDir,name),'utf8'),exists:name=>fs.existsSync(path.join(workDir,name)),projectId:data.project.id};
+}
+
+test('both AIs edit files, and each step can be compared, undone and reapplied', async()=>{
+  const project = await createProject({'app.txt':'one\n'});
+  const id = await create('@Claude @GPT 수정 끝',{projectId:project.projectId,access:'write'});
+  const room = await until(id,idle), [,claude,codex] = room.messages;
+  assert.equal(room.canWrite,true);
+  assert.deepEqual(claude.changes.map(change=>change.path),['Claude.txt','app.txt']);
+  assert.equal(project.read('app.txt'),'one\nClaude\nGPT\n');
+  const [claudeCall,codexCall] = calls().slice(-2);
+  assert.equal(claudeCall.args[claudeCall.args.indexOf('--tools')+1],'Read,Glob,Grep,Edit,Write');
+  assert.equal(codexCall.args[codexCall.args.indexOf('--sandbox')+1],'workspace-write');
+  assert.ok(codexCall.args.includes('sandbox_workspace_write.network_access=false'));
+
+  const {data:diff} = await call(`/api/rooms/${id}/diff?message=${codex.id}&index=1`);
+  assert.deepEqual([diff.added,diff.removed],[1,0]);
+  assert.ok(diff.rows.some(row=>row[0] === '+' && row[1] === 'GPT'));
+
+  const undo = (message,undone) => call(`/api/rooms/${id}/undo`,{messageId:message.id,undone});
+  assert.equal((await undo(claude,true)).status,409);
+  assert.equal(project.read('app.txt'),'one\nClaude\nGPT\n');
+  assert.ok(project.exists('Claude.txt'));
+  assert.equal((await undo(codex,true)).status,200);
+  assert.equal((await undo(claude,true)).status,200);
+  assert.equal(project.read('app.txt'),'one\n');
+  assert.ok(!project.exists('Claude.txt') && !project.exists('GPT.txt'));
+  assert.equal((await undo(claude,false)).status,200);
+  assert.equal(project.read('app.txt'),'one\nClaude\n');
+  assert.match((await call('/api/rooms/'+id)).data.messages.at(-1).text,/다시 적용/);
+});
+
+test('a command runs only after approval and its result goes back to the AI', async()=>{
+  const project = await createProject({});
+  const id = await create('명령 끝',{projectId:project.projectId,access:'write'});
+  let room = await until(id,idle);
+  const command = room.messages.at(-1);
+  assert.equal(command.status,'pending');
+  assert.ok(!project.exists('made.txt'));
+  assert.equal((await call(`/api/rooms/${id}/command`,{messageId:command.id,decision:'maybe'})).status,400);
+  assert.equal((await call(`/api/rooms/${id}/command`,{messageId:command.id,decision:'allow'})).status,202);
+  room = await until(id,data=>idle(data) && data.messages.length === 4);
+  assert.equal(room.messages[2].exitCode,0);
+  assert.match(room.messages[2].output,/mock-output/);
+  assert.deepEqual(room.messages[2].changes.map(change=>change.path),['made.txt']);
+  assert.match(calls().at(-1).prompt,/mock-output/);
+  assert.equal((await call(`/api/rooms/${id}/command`,{messageId:command.id,decision:'allow'})).status,409);
+});
+
+test('a denied command never runs', async()=>{
+  const project = await createProject({});
+  const id = await create('명령 끝',{projectId:project.projectId,access:'write'});
+  const command = (await until(id,idle)).messages.at(-1);
+  await call(`/api/rooms/${id}/command`,{messageId:command.id,decision:'deny'});
+  const room = (await call('/api/rooms/'+id)).data;
+  assert.equal(room.messages.at(-1).status,'denied');
+  assert.ok(!project.exists('made.txt'));
+});
+
+test('a command the user registered on the project runs without another approval', async()=>{
+  const project = await createProject({},{verifyCommand:{command:'node',args:['-e','process.exit(3)']}});
+  const room = await until(await create('검증 명령 끝',{projectId:project.projectId,access:'write'}),idle);
+  assert.equal(room.messages[2].registered,'verify');
+  assert.equal(room.messages[2].exitCode,3);
+  assert.equal(room.messages.at(-1).from,'claude');
+});
+
+test('read-only rooms ignore command requests until the user allows changes', async()=>{
+  const project = await createProject({});
+  const id = await create('명령 끝',{projectId:project.projectId});
+  assert.ok((await until(id,idle)).messages.every(message=>message.kind !== 'command'));
+  assert.equal((await call(`/api/rooms/${id}/settings`,{access:'write'})).data.canWrite,true);
+  const free = await create('끝');
+  await until(free,idle);
+  assert.equal((await call(`/api/rooms/${free}/settings`,{access:'write'})).status,400);
+  assert.equal((await call(`/api/rooms/${free}/settings`,{access:'write',projectId:project.projectId})).status,200);
+});
+
+test('the app folder cannot be opened for changes', async()=>{
+  const {data} = await call('/api/projects',{workDir:root});
+  assert.equal((await call('/api/rooms',{text:'끝',projectId:data.project.id,access:'write'})).status,400);
+});
+
+test('AIs update the shared memo but never overwrite a newer user edit', async()=>{
+  const id = await create('메모 끝');
+  let room = await until(id,idle);
+  assert.equal(room.memo.text,'## 결정\n- Claude가 정리');
+  assert.ok(!room.messages[1].text.includes('memo'));
+  await call(`/api/rooms/${id}/messages`,{text:'메모 느리게 끝'});
+  await until(id,data=>data.status === 'running');
+  await call(`/api/rooms/${id}/memo`,{text:'내가 고침'});
+  room = await until(id,idle);
+  assert.equal(room.memo.text,'내가 고침');
 });
 
 test('invalid requests are rejected and rooms can be deleted', async()=>{

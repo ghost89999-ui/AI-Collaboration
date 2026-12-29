@@ -67,11 +67,12 @@
       </header>
       <section id="mode-section" class="mode-section" aria-label="사용 방식"><div class="mode-switch" role="tablist" aria-label="사용 방식 선택"><button id="mode-room" type="button" role="tab" aria-controls="room-surface" class="mode-button" aria-selected="false" aria-pressed="false">대화방</button><button id="mode-question" type="button" role="tab" aria-controls="workspace-surface" class="mode-button is-active" aria-selected="true" aria-pressed="true">일반 질문</button><button id="mode-project" type="button" role="tab" aria-controls="workspace-surface" class="mode-button" aria-selected="false" aria-pressed="false">파일·프로젝트 작업</button></div><p id="mode-hint" class="sr-only">프로젝트 설정 없이 질문만 입력하세요.</p></section>
       <div id="room-surface" class="workspace-surface room-surface" role="tabpanel" aria-labelledby="mode-room" hidden>
-        <header id="room-header" class="room-header" hidden><div class="room-heading"><h1 id="room-title"></h1><p id="room-meta"></p></div><button id="room-delete" class="button button-danger-quiet button-small" type="button">대화 삭제</button></header>
+       <div class="room-main">
+        <header id="room-header" class="room-header" hidden><div class="room-heading"><h1 id="room-title"></h1><p id="room-meta"></p></div><button id="room-panel-toggle" class="button button-secondary button-small" type="button" aria-controls="room-panel" aria-expanded="false">메모 · 변경</button></header>
         <div id="room-scroll" class="workspace-scroll">
           <section id="room-empty" class="conversation-empty room-empty"><h1>셋이 함께 이야기해요</h1><p>주제를 적으면 Claude와 GPT가 서로 넘겨받으며 이어갑니다.</p>
             <label id="room-project-field" class="room-project-field"><span>참고할 프로젝트</span><select id="room-project"><option value="">연결 안 함</option></select></label>
-            <p id="room-project-hint" class="field-hint" hidden>두 AI가 이 폴더를 읽기만 합니다. 파일은 수정하지 않습니다.</p>
+            <label id="room-project-write" class="room-check" hidden><input id="room-new-access" type="checkbox"><span>두 AI가 이 폴더의 파일을 수정할 수 있음</span></label>
           </section>
           <div id="room-messages" class="room-messages" role="log" aria-label="대화 내용"></div>
         </div>
@@ -87,6 +88,20 @@
             </div>
           </div><p id="room-hint" class="start-hint" aria-live="polite"></p><div id="room-error" class="inline-error" role="alert" hidden></div></form>
         </section>
+       </div>
+       <aside id="room-panel" class="room-panel" aria-label="공유 메모와 변경" hidden>
+        <section aria-labelledby="room-memo-title"><div class="section-heading"><h2 id="room-memo-title">공유 메모</h2><button id="room-memo-edit" class="button button-quiet button-small" type="button">고치기</button></div>
+          <div id="room-memo" class="final-answer room-memo"></div>
+          <form id="room-memo-form" hidden><label class="sr-only" for="room-memo-input">공유 메모</label><textarea id="room-memo-input" rows="12" maxlength="6000"></textarea><div class="room-memo-actions"><button id="room-memo-cancel" class="button button-secondary button-small" type="button">취소</button><button class="button button-primary button-small" type="submit">저장</button></div></form>
+        </section>
+        <section aria-labelledby="room-folder-title"><h2 id="room-folder-title">프로젝트 폴더</h2>
+          <p id="room-folder" class="room-folder"></p>
+          <div id="room-link" class="room-link"><select id="room-link-project" aria-label="연결할 프로젝트"></select><button id="room-link-apply" class="button button-secondary button-small" type="button">연결</button></div>
+          <label id="room-access-field" class="room-check"><input id="room-access" type="checkbox"><span>두 AI가 파일을 수정할 수 있음</span></label>
+        </section>
+        <section aria-labelledby="room-files-title"><div class="section-heading"><h2 id="room-files-title">바뀐 파일</h2><span id="room-files-count" class="count">0</span></div><ul id="room-files" class="room-files"></ul></section>
+        <button id="room-delete" class="button button-danger-quiet button-small" type="button">대화 삭제</button>
+       </aside>
       </div>
       <div id="workspace-surface" class="workspace-surface" role="tabpanel" aria-labelledby="mode-question">
         <div class="workspace-scroll" id="conversation-scroll">
