@@ -27,10 +27,9 @@
   <a class="skip-link" href="#task">질문 입력으로 이동</a>
   <div class="app-shell">
     <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="왼쪽 메뉴 닫기" hidden></button>
-    <aside id="app-sidebar" class="sidebar" aria-label="질문 기록과 프로젝트">
+    <aside id="app-sidebar" class="sidebar" aria-label="대화방과 프로젝트">
       <div class="sidebar-heading"><span class="wordmark" aria-label="AI Collaboration">ac.</span><button id="sidebar-close" class="icon-button" type="button" aria-label="왼쪽 메뉴 접기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true" ><use href="#i-panel"></use></svg></button></div>
       <button id="new-room" class="sidebar-new" type="button"><svg aria-hidden="true"><use href="#i-pen"></use></svg><span>새 대화</span></button>
-      <button id="new-question" class="sidebar-new" type="button"><svg aria-hidden="true" ><use href="#i-pen"></use></svg><span>새 질문</span></button>
       <div class="sidebar-scroll">
         <section class="room-list-card" aria-labelledby="room-list-title"><div class="section-heading"><h2 id="room-list-title">대화방</h2><span id="room-count" class="count">0</span></div>
           <input type="search" id="room-search" class="history-project" placeholder="제목 또는 내용 검색" aria-label="대화 검색" maxlength="120">
@@ -38,7 +37,7 @@
           <label class="room-check room-archive"><input type="checkbox" id="room-archive">보관한 대화</label>
           <div id="room-list" class="history-list"></div></section>
         <section class="sidebar-projects" aria-labelledby="sidebar-project-title"><div class="section-heading"><h2 id="sidebar-project-title">프로젝트</h2><button id="sidebar-new-project" class="icon-button small" type="button" aria-label="새 프로젝트 등록"><svg aria-hidden="true" ><use href="#i-plus"></use></svg></button></div><div id="sidebar-project-list" class="sidebar-project-list"><p class="muted empty-history">프로젝트를 불러오는 중입니다.</p></div></section>
-        <section class="history-card" aria-labelledby="history-title"><div class="section-heading"><h2 id="history-title">질문 기록</h2><span id="history-count" class="count">0</span></div><label class="sr-only" for="history-project">기록 프로젝트 필터</label><select id="history-project" class="history-project" hidden><option value="current">선택한 프로젝트</option><option value="all">모든 프로젝트</option></select><div id="history-list" class="history-list"><p class="muted empty-history">아직 실행한 질문이 없습니다.</p></div></section>
+        <details id="history-card" class="history-card"><summary>검토·목표 작업 기록 <span id="history-count" class="count">0</span></summary><div id="history-list" class="history-list"></div></details>
       </div>
       <section class="setup-card" aria-labelledby="connection-title">
         <div class="section-heading"><h2 id="connection-title">연결 상태</h2><button id="diagnose" class="icon-button small" type="button" aria-label="연결 상태 다시 확인"><svg aria-hidden="true" ><use href="#i-refresh"></use></svg><span class="sr-only">다시 확인</span></button></div>
@@ -69,18 +68,22 @@
           <span id="server-state" class="server-state" role="status">연결 중</span>
         </div>
       </header>
-      <section id="mode-section" class="mode-section" aria-label="사용 방식"><div class="mode-switch" role="tablist" aria-label="사용 방식 선택"><button id="mode-room" type="button" role="tab" aria-controls="room-surface" class="mode-button" aria-selected="false" aria-pressed="false">대화방</button><button id="mode-question" type="button" role="tab" aria-controls="workspace-surface" class="mode-button is-active" aria-selected="true" aria-pressed="true">일반 질문</button><button id="mode-project" type="button" role="tab" aria-controls="workspace-surface" class="mode-button" aria-selected="false" aria-pressed="false">파일·프로젝트 작업</button></div><p id="mode-hint" class="sr-only">프로젝트 설정 없이 질문만 입력하세요.</p></section>
-      <div id="room-surface" class="workspace-surface room-surface" role="tabpanel" aria-labelledby="mode-room" hidden>
+      <div id="room-surface" class="workspace-surface room-surface" aria-label="대화방" hidden>
        <div class="room-main">
         <header id="room-header" class="room-header" hidden><div class="room-heading"><h1 id="room-title"></h1><p id="room-meta"></p></div><button id="room-panel-toggle" class="button button-secondary button-small" type="button" aria-controls="room-panel" aria-expanded="false">메모 · 변경</button></header>
         <div id="room-scroll" class="workspace-scroll">
-          <section id="room-empty" class="conversation-empty room-empty"><h1>셋이 함께 이야기해요</h1><p>주제를 적으면 Claude와 GPT가 서로 넘겨받으며 이어갑니다.</p>
-            <label id="room-project-field" class="room-project-field"><span>참고할 프로젝트</span><select id="room-project"><option value="">연결 안 함</option></select></label>
+          <section id="room-empty" class="conversation-empty room-empty"><h1>무엇을 함께 해볼까요?</h1><p>질문이나 할 일을 적으면 Claude와 GPT가 서로 넘겨받으며 이어갑니다.</p>
+            <div class="room-project-field"><label id="room-project-field"><span>프로젝트</span><select id="room-project"><option value="">연결 안 함</option></select></label>
+              <button id="room-project-settings" class="button button-quiet button-small" type="button" hidden>설정</button>
+              <button id="room-project-add" class="button button-secondary button-small" type="button">폴더 연결</button>
+              <button id="room-clone" class="button button-secondary button-small" type="button">Git 저장소 받기</button></div>
             <label id="room-project-write" class="room-check" hidden><input id="room-new-access" type="checkbox"><span>두 AI가 이 폴더의 파일을 수정할 수 있음</span></label>
+            <label id="room-new-git-field" class="room-check" hidden><input id="room-new-git" type="checkbox"><span>작업 브랜치에서 역할을 나눠 개발</span></label>
             <p id="room-permission" role="status" hidden></p>
           </section>
           <button id="room-earlier" class="button button-quiet button-small" type="button" hidden>이전 메시지 보기</button>
           <div id="room-messages" class="room-messages" role="log" aria-label="대화 내용"></div>
+          <section id="room-plan" class="room-plan" aria-label="역할 분담 확인" hidden></section>
         </div>
         <section class="request-card" aria-label="메시지 입력">
           <div id="room-status" class="room-status" role="status" hidden><span id="room-status-text"></span><button id="room-continue" class="button button-secondary button-small" type="button" hidden></button></div>
@@ -88,6 +91,7 @@
             <label class="sr-only" for="room-input">메시지</label><textarea id="room-input" class="composer-input" rows="2" maxlength="20000" placeholder="무엇을 함께 해볼까요?"></textarea>
             <div class="composer-toolbar">
               <div class="room-mentions" role="group" aria-label="답할 AI 지정"><button type="button" data-mention="@Claude">@Claude</button><button type="button" data-mention="@GPT">@GPT</button></div>
+              <label id="method-field" class="room-turns" title="새로 시작할 때의 진행 방식"><span>진행 방식</span><select id="method"><option value="chat">함께 대화</option><option value="question">초안 → 검토 → 최종 답변</option><option value="goal">목표로 만들기</option><option value="standard">GPT 작업 → Claude 검토</option></select></label>
               <div id="room-models"></div>
               <label class="room-turns"><span>주고받기</span><select id="room-turns"><option value="1">한 번씩 확인</option><option value="4">최대 4번</option><option value="6" selected>최대 6번</option><option value="10">최대 10번</option></select></label>
               <button id="room-options" class="icon-button small" type="button" title="대화 진행 설정" aria-label="대화 진행 설정"><svg aria-hidden="true"><use href="#i-options"></use></svg></button>
@@ -111,6 +115,7 @@
           <div id="room-link" class="room-link"><select id="room-link-project" aria-label="연결할 프로젝트"></select><button id="room-link-apply" class="button button-secondary button-small" type="button">연결</button></div>
           <label id="room-access-field" class="room-check"><input id="room-access" type="checkbox"><span>두 AI가 파일을 수정할 수 있음</span></label>
         </section>
+        <section id="room-git" aria-labelledby="room-git-title" hidden><h2 id="room-git-title">Git 작업</h2><div id="room-git-body" class="room-git"></div></section>
         <section aria-labelledby="room-files-title"><div class="section-heading"><h2 id="room-files-title">바뀐 파일</h2><span id="room-files-count" class="count">0</span></div><ul id="room-files" class="room-files"></ul></section>
         <section><h2>대화방 누적 사용량</h2><div id="room-usage"></div></section>
         <button id="room-delete" class="button button-danger-quiet button-small" type="button">대화 삭제</button>
@@ -138,7 +143,7 @@
           <footer><button type="button" class="button button-quiet" data-close>취소</button><button class="button button-primary">적용</button></footer>
         </form>
       </dialog>
-      <div id="workspace-surface" class="workspace-surface" role="tabpanel" aria-labelledby="mode-question">
+      <div id="workspace-surface" class="workspace-surface" aria-label="검토와 목표 작업">
         <div class="workspace-scroll" id="conversation-scroll">
           <div class="workspace-content">
   <section id="project-section" class="project-section" aria-labelledby="project-title" hidden>
@@ -147,29 +152,6 @@
       <div class="project-select-row"><label class="sr-only" for="project-select">저장된 프로젝트 선택</label><select id="project-select"><option value="">프로젝트를 등록해주세요</option></select><span id="project-status" class="project-status" aria-live="polite">저장된 설정을 불러오는 중입니다.</span></div>
       <details id="project-info" class="project-info"><summary>폴더와 추가 기준 확인</summary><div id="project-summary" class="project-summary" hidden><dl><div><dt>작업 폴더</dt><dd id="summary-workdir"></dd></div><div><dt>기준 원본</dt><dd id="summary-source"></dd></div><div><dt>작업 기준</dt><dd id="summary-rules"></dd></div></dl><span id="summary-verification" class="verification-badge" data-state="idle">검증 설정 없음</span></div></details>
       <p id="project-empty" class="field-hint">작업할 폴더를 연결하고 원하는 작업을 입력하세요.</p>
-      <div id="project-error" class="inline-error" role="alert" hidden></div>
-      <div id="picker-wait" class="picker-wait" role="status" hidden><span id="picker-message">Windows 선택 창에서 경로를 고르세요.</span><button id="picker-cancel" class="button button-secondary" type="button">선택 취소</button></div>
-      <button id="picker-fallback" class="text-link" type="button" hidden>앱 안에서 경로 찾기</button>
-
-      <form id="project-form" class="project-editor" hidden>
-        <div class="editor-heading"><h3 id="project-editor-title">새 프로젝트 등록</h3><span id="project-dirty" class="editor-dirty" hidden>저장하지 않은 변경사항</span></div>
-        <div class="project-fields">
-          <div class="field-group"><label for="project-name">프로젝트 이름 <span class="optional">선택</span></label><input id="project-name" type="text" maxlength="100" placeholder="비워두면 폴더 이름으로 저장" autocomplete="off"></div>
-          <div class="field-group"><label for="project-workdir">작업 폴더 <span class="required">필수</span></label><div class="path-field"><input id="project-workdir" type="text" placeholder="파일을 수정할 프로젝트 폴더" required autocomplete="off"><button id="pick-workdir" class="button button-secondary" type="button">폴더 선택</button></div><p class="field-hint">두 AI가 이 폴더에서 작업합니다. 수정해도 되는 작업 폴더를 지정해주세요.</p></div>
-        </div>
-        <details id="project-criteria" class="advanced-settings"><summary>별도 원본과 작업 기준 <span>선택사항</span></summary><div class="project-fields">
-          <div class="field-group"><label for="project-source">기준 원본 <span class="optional">선택</span></label><div class="path-field"><input id="project-source" type="text" placeholder="비워두면 작업 폴더를 기준으로 사용" autocomplete="off"><button id="pick-source-file" class="button button-secondary" type="button">파일</button><button id="pick-source-folder" class="button button-secondary" type="button">폴더</button></div><p class="field-hint">따로 기준으로 삼을 원본이 있을 때만 지정하세요.</p></div>
-          <div class="field-group"><label for="project-rules">작업 기준 파일 <span class="optional">선택</span></label><div class="rules-field"><textarea id="project-rules" rows="2" placeholder="AGENTS.md 등 기준 파일 경로를 한 줄에 하나씩"></textarea><button id="pick-rules" class="button button-secondary" type="button">파일 선택</button></div><p class="field-hint">여러 파일을 선택할 수 있습니다. 파일 내용이 바뀌면 다음 작업에서 다시 읽습니다.</p></div>
-          <div class="field-group field-wide"><label for="project-instructions">공통 작업 기준 <span class="optional">선택</span></label><textarea id="project-instructions" rows="3" maxlength="30000" placeholder="예: 필요한 부분만 수정하고 관련 동작만 검증. 기존 디자인과 계산 방식 유지. 결과는 새 버전으로 저장."></textarea><p class="field-hint">이 프로젝트의 모든 요청에 함께 전달할 기준을 적어주세요. 다른 프로젝트로 전달되지 않습니다.</p></div>
-        </div></details>
-        <details id="project-advanced" class="advanced-settings"><summary>빌드 · 검증 · 결과 파일 설정 <span>필요한 프로젝트만</span></summary><p class="field-hint">설정하지 않아도 AI 수정과 검토는 실행됩니다. 자동 검증을 설정하지 않은 작업은 검증 통과로 표시하지 않습니다. 명령은 선택한 작업 폴더에서 실행합니다.</p><div class="project-fields">
-          <div class="field-group"><label for="project-build-command">결과 생성 프로그램</label><input id="project-build-command" type="text" placeholder="예: node 또는 실행 파일의 전체 경로" autocomplete="off"><label class="sub-label" for="project-build-args">실행 인수 · 한 줄에 하나씩</label><textarea id="project-build-args" rows="2" placeholder="예: scripts/build.cjs"></textarea></div>
-          <div class="field-group"><label for="project-verify-command">자동 검증 프로그램</label><input id="project-verify-command" type="text" placeholder="예: node 또는 실행 파일의 전체 경로" autocomplete="off"><label class="sub-label" for="project-verify-args">실행 인수 · 한 줄에 하나씩</label><textarea id="project-verify-args" rows="2" placeholder="예: scripts/verify.cjs"></textarea></div>
-          <div class="field-group"><label for="project-verify-report">검증 보고서 파일</label><input id="project-verify-report" type="text" placeholder="선택 · 예: reports/verification.json" autocomplete="off"><p class="field-hint">검증 프로그램이 생성하는 보고서의 경로입니다.</p></div>
-          <div class="field-group"><label for="project-output">최종 결과 파일</label><input id="project-output" type="text" placeholder="선택 · 예: dist/index.html" autocomplete="off"><p class="field-hint">설정하면 작업 후 이 파일의 다운로드 링크를 제공합니다. 상대 경로는 작업 폴더를 기준으로 합니다.</p></div>
-        </div></details>
-        <div class="editor-footer"><p id="project-editor-hint" class="field-hint">저장한 뒤 파일 작업을 시작할 수 있습니다. 일반 질문으로 전환해도 입력 내용은 유지됩니다.</p><div class="editor-buttons"><button id="project-delete" class="button button-danger-quiet" type="button" hidden>등록 삭제</button><button id="project-cancel" class="button button-secondary" type="button">취소</button><button id="project-save" class="button button-primary" type="submit">프로젝트 저장</button></div></div>
-      </form>
     </div>
   </section>
 
@@ -231,10 +213,6 @@
           <h2 id="request-title" class="sr-only">무엇이 궁금하세요?</h2><span id="request-project" class="request-project">일반 질문</span>
           <form id="run-form">
             <div class="composer-box">
-              <div id="project-workflow" class="project-workflow" role="group" aria-label="프로젝트 작업 방식" hidden>
-                <button id="workflow-standard" type="button" aria-pressed="true">요청 작업</button>
-                <button id="workflow-goal" type="button" aria-pressed="false">목표로 만들기</button>
-              </div>
               <label class="sr-only" for="task">작업할 내용</label><textarea id="task" name="task" rows="2" placeholder="무엇이든 물어보세요" required maxlength="10000" aria-describedby="task-hint"></textarea>
               <div class="composer-toolbar">
                 <section id="model-controls" class="model-controls" aria-label="모델과 추론 강도 선택">
@@ -254,6 +232,37 @@
       </div>
     </main>
   </div>
+  <dialog id="project-dialog" class="project-dialog" aria-labelledby="project-editor-title"><div class="project-card">
+      <div id="project-error" class="inline-error" role="alert" hidden></div>
+      <div id="picker-wait" class="picker-wait" role="status" hidden><span id="picker-message">Windows 선택 창에서 경로를 고르세요.</span><button id="picker-cancel" class="button button-secondary" type="button">선택 취소</button></div>
+      <button id="picker-fallback" class="text-link" type="button" hidden>앱 안에서 경로 찾기</button>
+
+      <form id="project-form" class="project-editor" hidden>
+        <div class="editor-heading"><h3 id="project-editor-title">새 프로젝트 등록</h3><span id="project-dirty" class="editor-dirty" hidden>저장하지 않은 변경사항</span></div>
+        <div class="project-fields">
+          <div class="field-group"><label for="project-name">프로젝트 이름 <span class="optional">선택</span></label><input id="project-name" type="text" maxlength="100" placeholder="비워두면 폴더 이름으로 저장" autocomplete="off"></div>
+          <div class="field-group"><label for="project-workdir">작업 폴더 <span class="required">필수</span></label><div class="path-field"><input id="project-workdir" type="text" placeholder="파일을 수정할 프로젝트 폴더" required autocomplete="off"><button id="pick-workdir" class="button button-secondary" type="button">폴더 선택</button></div><p class="field-hint">두 AI가 이 폴더에서 작업합니다. 수정해도 되는 작업 폴더를 지정해주세요.</p></div>
+        </div>
+        <details id="project-criteria" class="advanced-settings"><summary>별도 원본과 작업 기준 <span>선택사항</span></summary><div class="project-fields">
+          <div class="field-group"><label for="project-source">기준 원본 <span class="optional">선택</span></label><div class="path-field"><input id="project-source" type="text" placeholder="비워두면 작업 폴더를 기준으로 사용" autocomplete="off"><button id="pick-source-file" class="button button-secondary" type="button">파일</button><button id="pick-source-folder" class="button button-secondary" type="button">폴더</button></div><p class="field-hint">따로 기준으로 삼을 원본이 있을 때만 지정하세요.</p></div>
+          <div class="field-group"><label for="project-rules">작업 기준 파일 <span class="optional">선택</span></label><div class="rules-field"><textarea id="project-rules" rows="2" placeholder="AGENTS.md 등 기준 파일 경로를 한 줄에 하나씩"></textarea><button id="pick-rules" class="button button-secondary" type="button">파일 선택</button></div><p class="field-hint">여러 파일을 선택할 수 있습니다. 파일 내용이 바뀌면 다음 작업에서 다시 읽습니다.</p></div>
+          <div class="field-group field-wide"><label for="project-instructions">공통 작업 기준 <span class="optional">선택</span></label><textarea id="project-instructions" rows="3" maxlength="30000" placeholder="예: 필요한 부분만 수정하고 관련 동작만 검증. 기존 디자인과 계산 방식 유지. 결과는 새 버전으로 저장."></textarea><p class="field-hint">이 프로젝트의 모든 요청에 함께 전달할 기준을 적어주세요. 다른 프로젝트로 전달되지 않습니다.</p></div>
+        </div></details>
+        <details id="project-advanced" class="advanced-settings"><summary>빌드 · 검증 · 결과 파일 설정 <span>필요한 프로젝트만</span></summary><p class="field-hint">설정하지 않아도 AI 수정과 검토는 실행됩니다. 자동 검증을 설정하지 않은 작업은 검증 통과로 표시하지 않습니다. 명령은 선택한 작업 폴더에서 실행합니다.</p><div class="project-fields">
+          <div class="field-group"><label for="project-build-command">결과 생성 프로그램</label><input id="project-build-command" type="text" placeholder="예: node 또는 실행 파일의 전체 경로" autocomplete="off"><label class="sub-label" for="project-build-args">실행 인수 · 한 줄에 하나씩</label><textarea id="project-build-args" rows="2" placeholder="예: scripts/build.cjs"></textarea></div>
+          <div class="field-group"><label for="project-verify-command">자동 검증 프로그램</label><input id="project-verify-command" type="text" placeholder="예: node 또는 실행 파일의 전체 경로" autocomplete="off"><label class="sub-label" for="project-verify-args">실행 인수 · 한 줄에 하나씩</label><textarea id="project-verify-args" rows="2" placeholder="예: scripts/verify.cjs"></textarea></div>
+          <div class="field-group"><label for="project-verify-report">검증 보고서 파일</label><input id="project-verify-report" type="text" placeholder="선택 · 예: reports/verification.json" autocomplete="off"><p class="field-hint">검증 프로그램이 생성하는 보고서의 경로입니다.</p></div>
+          <div class="field-group"><label for="project-output">최종 결과 파일</label><input id="project-output" type="text" placeholder="선택 · 예: dist/index.html" autocomplete="off"><p class="field-hint">설정하면 작업 후 이 파일의 다운로드 링크를 제공합니다. 상대 경로는 작업 폴더를 기준으로 합니다.</p></div>
+        </div></details>
+        <div class="editor-footer"><p id="project-editor-hint" class="field-hint">저장한 뒤 파일 작업을 시작할 수 있습니다. 창을 닫아도 입력 내용은 유지됩니다.</p><div class="editor-buttons"><button id="project-delete" class="button button-danger-quiet" type="button" hidden>등록 삭제</button><button id="project-cancel" class="button button-secondary" type="button">취소</button><button id="project-save" class="button button-primary" type="submit">프로젝트 저장</button></div></div>
+      </form>
+  </div></dialog>
+  <dialog id="clone-dialog" class="room-dialog clone-dialog" aria-labelledby="clone-title"><form id="clone-form"><h2 id="clone-title">Git 저장소 받기</h2>
+    <label class="stacked">GitHub 주소<input id="clone-url" required maxlength="500" placeholder="https://github.com/소유자/저장소" autocomplete="off"></label>
+    <label class="stacked" for="clone-parent">받을 위치</label><div class="path-field"><input id="clone-parent" required placeholder="저장소 폴더를 만들 위치" autocomplete="off"><button id="clone-pick" class="button button-secondary" type="button">폴더 선택</button></div>
+    <p class="muted">이 PC에 설정된 Git 로그인을 사용합니다. 비공개 저장소는 Git 로그인 창이 열릴 수 있습니다.</p>
+    <p id="clone-status" role="status" hidden></p><div id="clone-error" class="inline-error" role="alert" hidden></div>
+    <footer><button id="clone-cancel" type="button" class="button button-quiet">닫기</button><button id="clone-start" class="button button-primary">받기</button></footer></form></dialog>
   <dialog id="path-browser" class="path-browser" aria-labelledby="path-browser-title"><form id="path-browser-form"><div class="section-heading"><h2 id="path-browser-title">폴더 선택</h2><button id="path-browser-close" class="button button-secondary" type="button" aria-label="경로 선택 닫기">닫기</button></div><p class="field-hint">폴더를 열어 이동한 뒤 선택하세요. 작업 파일의 내용은 열지 않습니다.</p><div id="path-browser-roots" class="path-browser-roots"></div><div class="path-browser-location"><input id="path-browser-location" aria-label="찾아볼 폴더 경로" autocomplete="off"><button class="button button-secondary" type="submit">이동</button><button id="path-browser-up" class="button button-secondary" type="button">상위 폴더</button></div><p id="path-browser-message" class="field-hint" role="status"></p><div id="path-browser-entries" class="path-browser-entries" aria-label="폴더와 파일 목록"></div><p id="path-browser-selected" class="field-hint result-path"></p><div class="path-browser-footer"><button id="path-browser-cancel" class="button button-secondary" type="button">취소</button><button id="path-browser-select" class="button button-primary" type="button">이 폴더 선택</button></div></form></dialog>
   <div id="connection-error" class="connection-error" role="status" hidden>중계 프로그램과 연결이 끊겼습니다. 다시 연결하는 중입니다.</div>
 </body>

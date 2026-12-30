@@ -2,7 +2,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { mode: 'question', tools: null, activeRun: null, run: null, selectedId: null, newConversation: true, filter: 'all', eventsSignature: '', resultSignature: '', historySignature: '', polling: false, requestBusy: false, diagnosing: false, loggingIn: false, online: false, projects: [], selectedProjectId: null, projectSignature: '', sidebarProjectsSignature: '', historyProjectsSignature: '', projectsLoaded: false, projectBusy: false, editing: false, editingProjectId: null, projectDirty: false, drafts: new Map(), history: [], reviewSignature: '' };
-  state.projectWorkflows = new Map();
+  state.workflow = 'standard';
   const activeStatuses = new Set(['running', 'queued', 'starting', 'stopping', 'in_progress', 'pending']);
   const statusNames = { idle: '대기', queued: '준비 중', starting: '준비 중', pending: '준비 중', running: '진행 중', in_progress: '진행 중', stopping: '중단 중', completed: '완료', complete: '완료', succeeded: '완료', success: '완료', needs_changes: '실행 종료 · 수정 필요', needs_review: '실행 종료 · 확인 필요', interrupted: '실행 중단됨', failed: '오류', error: '오류', blocked: '진행 불가', stopped: '중단됨', cancelled: '중단됨', canceled: '중단됨' };
   const typeNames = { message: '응답', assistant: '응답', review: '검토', feedback: '검토', command: '실행', stdout: '실행 기록', stderr: '실행 기록', test: '검증', verification: '검증', verify: '검증', error: '오류', warning: '안내', status: '상태', info: '안내', result: '결과', output: '응답', progress: '진행', tool: '실행' };
@@ -192,7 +192,7 @@
     $('app-update-apply').hidden = status !== 'available';
     $('app-update-apply').disabled = Boolean(blocker) || locked;
     if ($('app-update-announcement').textContent !== text) $('app-update-announcement').textContent = text;
-    for (const id of ['mode-section', 'workspace-surface', 'room-surface', 'app-sidebar']) $(id).inert = locked;
+    for (const id of ['workspace-surface', 'room-surface', 'app-sidebar']) $(id).inert = locked;
   }
   async function checkAppUpdate(automatic = false) {
     if (!state.online || updateInProgress() || appUpdate.checking) return;
@@ -217,7 +217,7 @@
   }
   function saveUpdateDrafts(version) {
     draftForCurrent();
-    sessionStorage.setItem(updateDraftKey, JSON.stringify({ version, mode: state.mode, projectId: state.selectedProjectId, selectedId: state.selectedId, drafts: [...state.drafts], projectWorkflows: [...state.projectWorkflows] }));
+    sessionStorage.setItem(updateDraftKey, JSON.stringify({ version, mode: state.mode, projectId: state.selectedProjectId, selectedId: state.selectedId, drafts: [...state.drafts], workflow: state.workflow }));
   }
   function clearUpdateDrafts() {
     try { sessionStorage.removeItem(updateDraftKey); } catch (_) { /* Storage may be unavailable. */ }
@@ -228,7 +228,7 @@
       clearUpdateDrafts();
       if (!draft || !Array.isArray(draft.drafts)) return;
       state.drafts = new Map(draft.drafts);
-      if (Array.isArray(draft.projectWorkflows)) state.projectWorkflows = new Map(draft.projectWorkflows);
+      if (draft.workflow === 'goal') state.workflow = 'goal';
       state.mode = draft.mode === 'project' ? 'project' : 'question';
       state.selectedProjectId = draft.projectId || null;
       state.selectedId = draft.selectedId || null;
@@ -329,11 +329,16 @@
   }
   function toolsReady() { return ['codex', 'claude'].every(name => state.tools && state.tools[name] && state.tools[name].available === true && state.tools[name].authenticated === true); }
   function selectedProject() { return state.projects.find(project => project.id === state.selectedProjectId) || null; }
-  function projectError(message) { $('project-error').textContent = message || ''; $('project-error').hidden = !message; }
+  function projectError(message) {
+    if ($('clone-dialog').open) { cloneError(message); return; }
+    if (!$('project-dialog').open) { if (room.view === 'room') roomError(message); else inlineError(message); }
+    $('project-error').textContent = message || ''; $('project-error').hidden = !message;
+  }
+  function cloneError(message) { $('clone-error').textContent = message || ''; $('clone-error').hidden = !message; }
   function projectIsValid(project) { return Boolean(project && project.id && project.name && project.workDir); }
   function isQuestion(run) { return run ? run.mode === 'question' : state.mode === 'question'; }
   function isGoalRun(run) { return run?.mode === 'project' && run.workflow === 'goal'; }
-  function isGoalComposer() { return state.mode === 'project' && state.projectWorkflows.get(state.selectedProjectId || '') === 'goal'; }
+  function isGoalComposer() { return state.mode === 'project' && state.workflow === 'goal'; }
   function draftKey() {
     if (state.mode === 'question') return 'question';
     return 'project:' + (state.selectedProjectId || '') + (isGoalComposer() ? ':goal' : '');
@@ -346,26 +351,14 @@
     $('read-only').checked = Boolean(draft && draft.readOnly);
     resizeComposer();
   }
-  function setModeButton(mode, active) {
-    const button = $('mode-' + mode);
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-pressed', String(active));
-    button.setAttribute('aria-selected', String(active));
-    button.tabIndex = active ? 0 : -1;
-  }
   function renderMode() {
     const question = state.mode === 'question';
     document.body.dataset.mode = state.mode;
-    for (const mode of ['question', 'project']) { setModeButton(mode, room.view !== 'room' && mode === state.mode); }
-    setModeButton('room', room.view === 'room');
-    $('workspace-surface').setAttribute('aria-labelledby', 'mode-' + state.mode);
+    $('method').value = room.view === 'room' ? 'chat' : question ? 'question' : state.workflow;
     $('project-section').hidden = question;
     $('project-rules-details').hidden = question;
-    $('history-project').hidden = question;
     $('project-footer').hidden = question;
-    $('mode-hint').textContent = question ? '프로젝트 설정 없이 질문만 입력하세요. GPT의 초안을 Claude가 검토하고, GPT가 최종 답변으로 정리합니다.' : '작업할 폴더를 연결하고 원하는 작업을 입력하세요.';
     $('request-project').textContent = question ? '일반 질문' : selectedProject() ? selectedProject().name : '프로젝트 선택';
-    $('history-title').textContent = question ? '질문 기록' : '프로젝트 작업 기록';
     document.querySelector('.log-filter[data-filter="verify"]').textContent = question ? '진행 기록' : '검증 · 실행';
     $('privacy-note').textContent = question ? '입력한 질문은 두 모델의 답변과 검토에 사용됩니다.' : '작업 요청과 선택한 프로젝트 자료는 모델 실행에 사용됩니다.';
     $('result-title').textContent = question ? '최종 답변' : '결과 확인';
@@ -376,9 +369,6 @@
     const question = isQuestion();
     const activeProject = !question && isActive(state.activeRun) && state.activeRun.mode === 'project';
     const goal = activeProject ? isGoalRun(state.activeRun) : isGoalComposer();
-    $('project-workflow').hidden = question;
-    $('workflow-standard').setAttribute('aria-pressed', String(!goal));
-    $('workflow-goal').setAttribute('aria-pressed', String(goal));
     $('readonly-wrap').hidden = question || goal;
     $('rounds-row').hidden = goal;
     $('request-title').textContent = question ? '무엇이 궁금하세요?' : goal ? '프로젝트 목표' : '이번에 작업할 내용';
@@ -392,29 +382,19 @@
     $('composer-footnote').textContent = question ? '각 질문은 독립적으로 실행되며, 두 AI가 답변을 작성하고 검토합니다.' : goal ? 'GPT와 Claude가 역할을 정하고 이전 작업의 결과를 이어받습니다.' : 'GPT가 요청한 부분을 작업하고 Claude가 결과를 검토합니다.';
     renderComposerOptions(goal);
   }
-  function switchProjectWorkflow(workflow) {
-    if (isQuestion() || isActive(state.activeRun) || state.requestBusy || state.projectBusy) return;
-    if ((workflow === 'goal') === isGoalComposer()) return;
-    draftForCurrent();
-    state.projectWorkflows.set(state.selectedProjectId || '', workflow);
-    restoreDraft();
-    inlineError('');
-    renderWorkflowControls();
-    updateControls();
-  }
   function switchMode(mode, force = false) {
     if (!['question', 'project'].includes(mode) || mode === state.mode) return;
     if (!force && (isActive(state.activeRun) || state.requestBusy || state.projectBusy)) return;
     draftForCurrent(); state.mode = mode; restoreDraft();
     state.selectedId = null; state.run = null; state.newConversation = true; state.eventsSignature = ''; state.resultSignature = ''; state.historySignature = '';
     inlineError(''); clearPreview(); renderMode(); renderProject(); renderHistory(state.history); renderRun(null); updateControls();
-    if (mode === 'project' && state.projectsLoaded && !state.projects.length && !state.editing && !isActive(state.activeRun)) showProjectEditor(null);
+    if (!force && mode === 'project' && state.projectsLoaded && !state.projects.length && !state.editing && !isActive(state.activeRun)) showProjectEditor(null);
     if (!force && mode === 'question') $('task').focus({ preventScroll: true });
   }
   function useProject(id) {
     if (state.selectedProjectId === (id || null)) return;
     if (state.mode === 'project') draftForCurrent(); state.selectedProjectId = id || null;
-    if (state.mode === 'question') { state.historyProjectsSignature = ''; return; }
+    if (state.mode === 'question') return;
     restoreDraft();
     renderWorkflowControls();
     state.selectedId = null; state.newConversation = true; state.eventsSignature = ''; state.resultSignature = ''; state.historySignature = '';
@@ -433,7 +413,6 @@
     }
     $('project-summary').hidden = !project;
     $('project-info').hidden = !project || state.editing;
-    $('project-section').classList.toggle('is-editing',state.editing);
     $('project-empty').hidden = Boolean(project);
     $('request-project').textContent = state.mode === 'question' ? '일반 질문' : project ? project.name : '프로젝트 선택'; $('request-project').title = state.mode === 'question' ? '' : project ? project.name : '';
     $('baseline-info').textContent = project ? `프로젝트: ${project.name}` : '프로젝트 선택 전';
@@ -448,33 +427,28 @@
       $('summary-verification').textContent = configured ? '자동 검증 설정됨' : '검증 설정 없음'; $('summary-verification').dataset.state = configured ? 'configured' : 'idle';
       $('current-rules').textContent = [files.length ? `기준 파일\n${files.join('\n')}` : '', project.instructions ? `공통 작업 기준\n${project.instructions}` : ''].filter(Boolean).join('\n\n') || '추가 작업 기준이 없습니다. 이번 요청의 지시를 따릅니다.';
     } else $('current-rules').textContent = '프로젝트를 선택해주세요.';
-    const historySignature = JSON.stringify(state.projects.map(item => [item.id, item.name]));
-    if (historySignature !== state.historyProjectsSignature) {
-      state.historyProjectsSignature = historySignature;
-      const value = $('history-project').value;
-      const options = [['current', '선택한 프로젝트'], ['all', '모든 프로젝트'], ...state.projects.map(item => [item.id, item.name])];
-      const fragment = document.createDocumentFragment(); for (const [id, name] of options) { const option = document.createElement('option'); option.value = id; option.textContent = name; fragment.append(option); }
-      $('history-project').replaceChildren(fragment); $('history-project').value = options.some(item => item[0] === value) ? value : 'current';
-    }
     renderSidebarProjects(); updateProjectControls();
   }
   function updateProjectControls() {
     const running = isActive(state.activeRun), locked = running || state.projectBusy || state.requestBusy || !state.online;
-    $('project-select').disabled = locked || state.editing || !state.projects.length;
-    $('project-new').disabled = locked || state.editing;
-    $('project-edit').disabled = locked || state.editing || !selectedProject();
+    $('project-select').disabled = locked || !state.projects.length;
+    $('project-new').disabled = $('room-project-add').disabled = $('room-clone').disabled = $('room-project-settings').disabled = locked;
+    for (const field of $('clone-form').querySelectorAll('input, button')) field.disabled = locked;
+    $('project-edit').disabled = locked || !selectedProject();
     for (const field of $('project-form').querySelectorAll('input, textarea, button')) field.disabled = locked;
     $('picker-cancel').disabled = !state.picking || state.pickerCancelling;
     $('picker-wait').hidden = !state.picking;
-    $('project-status').textContent = running ? `「${state.activeRun.projectName || state.activeRun.projectSnapshot && state.activeRun.projectSnapshot.name || selectedProject() && selectedProject().name || '프로젝트'}」 작업 중 · 종료 후 프로젝트 변경 가능` : state.picking ? '경로 선택 중 · 창을 닫으면 입력을 계속할 수 있습니다.' : state.projectBusy ? '프로젝트 설정을 처리하고 있습니다…' : state.editing ? '설정 편집 중 · 일반 질문으로 전환해도 입력 내용은 유지됩니다.' : selectedProject() ? '저장된 설정 · 아래 요청에 적용됩니다.' : '프로젝트를 등록하거나 선택해주세요.';
+    $('project-status').textContent = running ? `「${state.activeRun.projectName || state.activeRun.projectSnapshot && state.activeRun.projectSnapshot.name || selectedProject() && selectedProject().name || '프로젝트'}」 작업 중 · 종료 후 프로젝트 변경 가능` : state.picking ? '경로 선택 중 · 창을 닫으면 입력을 계속할 수 있습니다.' : state.projectBusy ? '프로젝트 설정을 처리하고 있습니다…' : state.editing ? '설정 편집 중 · 창을 닫아도 입력 내용은 유지됩니다.' : selectedProject() ? '저장된 설정 · 아래 요청에 적용됩니다.' : '프로젝트를 등록하거나 선택해주세요.';
     $('project-dirty').hidden = !state.projectDirty;
     $('project-cancel').textContent = state.projectDirty ? '변경 취소' : '닫기';
-    $('project-editor-hint').textContent = state.projectDirty ? '변경 취소를 누르면 입력한 설정 변경사항이 사라집니다. 작업 파일은 변경하지 않습니다.' : '저장한 뒤 파일 작업을 시작할 수 있습니다. 일반 질문으로 전환해도 입력 내용은 유지됩니다.';
-    $('sidebar-new-project').disabled = locked || state.editing;
-    for (const button of $('sidebar-project-list').querySelectorAll('button')) button.disabled = locked || state.editing;
+    $('project-editor-hint').textContent = state.projectDirty ? '변경 취소를 누르면 입력한 설정 변경사항이 사라집니다. 작업 파일은 변경하지 않습니다.' : '저장한 뒤 파일 작업을 시작할 수 있습니다. 창을 닫아도 입력 내용은 유지됩니다.';
+    $('sidebar-new-project').disabled = locked;
+    for (const button of $('sidebar-project-list').querySelectorAll('button')) button.disabled = locked;
   }
   function showProjectEditor(project) {
-    if (state.mode !== 'project' || isActive(state.activeRun) || state.projectBusy) return;
+    if (isActive(state.activeRun) || state.projectBusy) return;
+    // A closed window keeps unsaved input, so it comes back before anything else is edited.
+    if (state.editing && state.projectDirty) { $('project-dialog').showModal(); return; }
     state.editing = true; state.editingProjectId = project ? project.id : null; state.projectDirty = false; projectError('');
     const values = { name: project && project.name, workdir: project && project.workDir, source: project && project.sourceMode!=='workdir' && project.sourcePath, rules: project && Array.isArray(project.rulesFiles) && project.rulesFiles.join('\n'), instructions: project && project.instructions, 'build-command': project && project.buildCommand && project.buildCommand.command, 'build-args': project && project.buildCommand && project.buildCommand.args && project.buildCommand.args.join('\n'), 'verify-command': project && project.verifyCommand && project.verifyCommand.command, 'verify-args': project && project.verifyCommand && project.verifyCommand.args && project.verifyCommand.args.join('\n'), 'verify-report': project && project.verifyReport, output: project && project.outputPath };
     for (const [key, value] of Object.entries(values)) $('project-' + key).value = value || '';
@@ -483,8 +457,7 @@
     $('project-form').hidden = false;
     $('project-advanced').open = Boolean(project && (project.buildCommand || project.verifyCommand || project.verifyReport || project.outputPath));
     $('project-criteria').open=Boolean(project && (project.sourceMode!=='workdir' || project.rulesFiles?.length || project.instructions));
-    $('project-section').classList.add('is-editing');
-    updateControls(); $('project-workdir').focus();
+    $('project-dialog').showModal(); updateControls(); $('project-workdir').focus();
   }
   function closeProjectEditor() {
     state.editing = false;
@@ -493,7 +466,7 @@
     state.pickerFallback = null;
     $('picker-fallback').hidden = true;
     $('project-form').hidden = true;
-    $('project-section').classList.remove('is-editing');
+    if ($('project-dialog').open) $('project-dialog').close();
     projectError(''); updateControls(); renderProject();
   }
   function projectPayload() {
@@ -507,13 +480,12 @@
     const response = await api('/api/projects');
     state.projects = Array.isArray(response.projects) ? response.projects : [];
     useProject(response.selectedProjectId); state.projectsLoaded = true; renderProject();
-    if (state.mode === 'project' && !state.projects.length && !state.editing) showProjectEditor(null);
   }
   function applyPickedPaths(target,append,paths) {
     const previous=append?$(target).value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean):[];
     $(target).value=append?[...new Set([...previous,...paths])].join('\n'):paths[0];
     if(target==='project-workdir' && !$('project-name').value.trim())$('project-name').value=paths[0].split(/[\\/]/).filter(Boolean).pop() || '';
-    state.projectDirty=true;
+    if(target!=='clone-parent')state.projectDirty=true;
   }
   async function pickPath(kind,target,append) {
     if(state.projectBusy || isActive(state.activeRun))return;
@@ -590,10 +562,9 @@
   function updateControls() {
     const running = isActive(state.activeRun);
     const goal = isGoalComposer();
-    const readyProject = state.mode === 'question' || projectIsValid(selectedProject()) && !state.editing && !state.projectBusy;
+    const readyProject = state.mode === 'question' || projectIsValid(selectedProject()) && !state.projectBusy;
     $('start').disabled = !state.online || !toolsReady() || !modelSettingsReady() || !readyProject || running || state.requestBusy || state.projectBusy || state.diagnosing;
-    for (const mode of ['question', 'project']) $('mode-' + mode).disabled = running || state.requestBusy || state.projectBusy;
-    for (const workflow of ['standard', 'goal']) $('workflow-' + workflow).disabled = running || state.requestBusy || state.projectBusy;
+    $('method').disabled = running || state.requestBusy || state.projectBusy || room.busy;
     $('stop').disabled = !state.online || !running || statusOf(state.activeRun) === 'stopping' || state.requestBusy;
     $('task').disabled = running || state.requestBusy;
     $('rounds').disabled = goal || running || state.requestBusy;
@@ -603,7 +574,6 @@
     $('claude-login').textContent = state.loggingIn ? '로그인 화면 여는 중…' : 'Claude 로그인 ↗';
     $('diagnose').lastChild.textContent = state.diagnosing ? '확인 중…' : '다시 확인';
     $('start-hint').textContent = running ? '진행 중인 요청이 끝나면 다음 요청을 시작할 수 있습니다.' : state.diagnosing ? '설치와 로그인 상태를 다시 확인하고 있습니다.' : !state.online ? '중계 프로그램 연결을 확인하고 있습니다.' : !modelSettingsReady() ? '위에서 두 AI의 모델 설정을 확인해주세요.' : !readyProject ? '프로젝트 설정을 저장하고 선택한 뒤 시작해주세요.' : !toolsReady() ? '두 도구가 모두 연결되면 협업을 시작할 수 있습니다.' : state.mode === 'question' ? '프로젝트 설정 없이 바로 질문할 수 있습니다.' : `「${selectedProject().name}」의 원본과 기준으로 작업합니다.`;
-    $('new-question').disabled = running || state.requestBusy || state.projectBusy;
     const action = state.mode === 'question' ? '질문 보내기' : goal ? '목표 작업 시작' : '프로젝트 작업 시작';
     $('start').setAttribute('aria-label', action);
     $('start').title = `${action} (Enter)`;
@@ -637,25 +607,22 @@
   }
   function closeMobileSidebar() { if (matchMedia('(max-width: 900px)').matches) setMobileSidebar(false); }
   function renderSidebarProjects() {
-    const signature = JSON.stringify([state.mode, state.selectedProjectId, state.projects.map(project => [project.id, project.name])]);
+    const signature = JSON.stringify(state.projects.map(project => [project.id, project.name]));
     if (signature === state.sidebarProjectsSignature) return;
     state.sidebarProjectsSignature = signature;
     const fragment = document.createDocumentFragment();
     for (const project of state.projects) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'sidebar-project'; button.dataset.projectId = project.id; button.title = project.name;
-      const selected = state.mode === 'project' && state.selectedProjectId === project.id;
-      button.classList.toggle('is-selected', selected); button.setAttribute('aria-pressed', String(selected));
       const icon = document.createElement('span'); icon.className = 'project-folder-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = '▱';
       const label = document.createElement('span'); label.className = 'sidebar-project-name'; label.textContent = project.name;
-      button.append(icon, label); button.addEventListener('click', () => selectProject(project.id, true)); fragment.append(button);
+      button.append(icon, label); button.title = project.name + ' · 새 대화 시작'; button.addEventListener('click', () => { newRoom(); chooseRoomProject(project.id); }); fragment.append(button);
     }
-    if (!state.projects.length) { const empty = document.createElement('p'); empty.className = 'muted empty-projects'; empty.textContent = '프로젝트를 추가해 파일 작업을 시작하세요.'; fragment.append(empty); }
+    if (!state.projects.length) { const empty = document.createElement('p'); empty.className = 'muted empty-projects'; empty.textContent = '폴더를 연결하거나 Git 저장소를 받아 시작하세요.'; fragment.append(empty); }
     $('sidebar-project-list').replaceChildren(fragment);
   }
-  async function selectProject(id, enterProjectMode = false) {
-    if (!state.online || state.projectBusy || state.requestBusy || state.editing || isActive(state.activeRun)) { $('project-select').value = state.selectedProjectId || ''; return; }
+  async function selectProject(id) {
+    if (!state.online || state.projectBusy || state.requestBusy || isActive(state.activeRun)) { $('project-select').value = state.selectedProjectId || ''; return; }
     if (!id || !state.projects.some(project => project.id === id)) return;
-    if (enterProjectMode) switchMode('project');
     if (id === state.selectedProjectId) { closeMobileSidebar(); return; }
     state.projectBusy = true; projectError(''); updateControls();
     try { await api('/api/projects/' + encodeURIComponent(id) + '/select', {}); useProject(id); renderProject(); renderHistory(state.history); renderRun(null); closeMobileSidebar(); }
@@ -1172,21 +1139,19 @@
     });
   }
   function renderHistory(history) {
-    const filter = $('history-project').value;
-    const projectId = filter === 'current' ? state.selectedProjectId : filter;
-    const items = historyForMode(history).filter(item => state.mode === 'question' || filter === 'all' || item.projectId === projectId);
+    const items = Array.isArray(history) ? history : [];
+    $('history-card').hidden = !items.length;
     $('history-count').textContent = String(items.length);
-    const signature = JSON.stringify([state.mode, state.selectedId, filter, projectId, items.map(item => [item.id || item.runId, item.projectName, item.workflow, item.task, item.status, item.createdAt, item.startedAt])]);
+    const signature = JSON.stringify([room.view, state.selectedId, items.map(item => [item.id || item.runId, item.projectName, item.workflow, item.task, item.status, item.createdAt, item.startedAt])]);
     if (signature === state.historySignature) return; state.historySignature = signature;
     const fragment = document.createDocumentFragment();
-    for (const item of items.slice(0, 8)) {
+    for (const item of items) {
       const id = item.id || item.runId; if (!id) continue;
-      const button = document.createElement('button'); button.className = 'history-item'; button.type = 'button'; button.classList.toggle('is-selected', id === state.selectedId); button.setAttribute('aria-pressed', String(id === state.selectedId)); button.title = String(item.task || '작업');
+      const button = document.createElement('button'); button.className = 'history-item'; button.type = 'button'; const selected = room.view === 'work' && id === state.selectedId; button.classList.toggle('is-selected', selected); button.setAttribute('aria-pressed', String(selected)); button.title = String(item.task || '작업');
       const marker = document.createElement('span'); marker.className = 'history-marker'; marker.dataset.status = normalizedStatus(statusOf(item)); marker.setAttribute('aria-hidden', 'true');
-      const text = document.createElement('span'); text.className = 'history-text'; const task = document.createElement('span'); task.className = 'history-task'; task.textContent = item.task || '작업 기록'; const meta = document.createElement('span'); meta.className = 'history-meta'; meta.textContent = [item.projectName || (state.mode === 'question' ? '일반 질문' : '이전 프로젝트'), isGoalRun(item) ? '목표 작업' : '', statusNames[statusOf(item)] || '기록', timeLabel(item.createdAt || item.startedAt, true)].filter(Boolean).join(' · '); text.append(task, meta); button.append(marker, text);
-      button.addEventListener('click', () => { state.selectedId = id; state.newConversation = false; state.eventsSignature = ''; state.resultSignature = ''; closeMobileSidebar(); refresh(); }); fragment.append(button);
+      const text = document.createElement('span'); text.className = 'history-text'; const task = document.createElement('span'); task.className = 'history-task'; task.textContent = item.task || '작업 기록'; const meta = document.createElement('span'); meta.className = 'history-meta'; meta.textContent = [item.projectName || (item.mode === 'question' ? '질문 검토' : '이전 프로젝트'), isGoalRun(item) ? '목표 작업' : '', statusNames[statusOf(item)] || '기록', timeLabel(item.createdAt || item.startedAt, true)].filter(Boolean).join(' · '); text.append(task, meta); button.append(marker, text);
+      button.addEventListener('click', () => { if (room.view !== 'work') setView('work'); switchMode(item.mode === 'question' ? 'question' : 'project', true); state.selectedId = id; state.newConversation = false; state.eventsSignature = ''; state.resultSignature = ''; closeMobileSidebar(); refresh(); }); fragment.append(button);
     }
-    if (!fragment.childNodes.length) { const empty = document.createElement('p'); empty.className = 'muted empty-history'; empty.textContent = state.mode === 'question' ? '아직 실행한 질문이 없습니다.' : '이 프로젝트에 실행한 작업이 없습니다.'; fragment.append(empty); }
     $('history-list').replaceChildren(fragment);
   }
   function historyForMode(history) { return (Array.isArray(history) ? history : []).filter(item => (item.mode === 'question' ? 'question' : 'project') === state.mode); }
@@ -1195,7 +1160,6 @@
     state.polling = true;
     try {
       const response = await api('/api/status?compact=1');
-      const firstProjectLoad = !state.projectsLoaded;
       appUpdate.version = response.appVersion || appUpdate.version;
       appUpdate.bridgeRoot = response.bridgeRoot || appUpdate.bridgeRoot;
       appUpdate.serverUpdating = response.updating === true;
@@ -1212,7 +1176,6 @@
       void checkAppUpdate(true);
       renderProject(); syncRooms(response);
       if (!state.projectsLoaded && !state.projectBusy) await loadProjects();
-      if (firstProjectLoad && state.projectsLoaded && state.mode === 'project' && !state.projects.length && !state.editing && !isActive(state.activeRun)) showProjectEditor(null);
       if (!state.selectedId && state.activeRun) { state.selectedId = state.activeRun.id || state.activeRun.runId; state.newConversation = false; }
       state.history = Array.isArray(response.history) ? response.history : [];
       const currentHistory = historyForMode(state.history).filter(item => state.mode === 'question' || item.projectId === state.selectedProjectId);
@@ -1250,8 +1213,9 @@
     document.querySelector('.skip-link').href = chat ? '#room-input' : '#task';
     // Both composers share one set of model pickers and one saved selection.
     if (chat) $('room-models').append($('model-controls')); else $('rounds-row').before($('model-controls'));
+    (chat ? $('room-models') : $('model-controls')).before($('method-field'));
     try { localStorage.setItem(roomViewKey, view); } catch (_) { /* Restricted storage. */ }
-    renderMode(); renderRoom();
+    renderMode(); renderRoom(); renderRoomList(); renderHistory(state.history);
     if (chat) restorePosition();
   }
   const lastRoomKey = 'ai-collaboration.last-room.v1';
@@ -1310,12 +1274,12 @@
     const fragment = document.createDocumentFragment();
     for (const item of visible.slice(0,listLimit)) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'history-item'; button.title = item.title;
-      button.classList.toggle('is-selected', item.id === room.id); button.setAttribute('aria-pressed', String(item.id === room.id));
+      const selected = room.view === 'room' && item.id === room.id; button.classList.toggle('is-selected', selected); button.setAttribute('aria-pressed', String(selected));
       const marker = document.createElement('span'); marker.className = 'history-marker'; marker.dataset.status = item.status === 'idle' ? 'idle' : 'running';
       const text = document.createElement('span'); text.className = 'history-text';
       const title = document.createElement('span'); title.className = 'history-task'; title.textContent = item.title;
       const meta = document.createElement('span'); meta.className = 'history-meta'; meta.textContent = [item.pinned ? '고정' : '', item.status === 'idle' ? '' : '대화 중', timeLabel(item.updatedAt, true), item.projectName].filter(Boolean).join(' · ');
-      text.append(title, meta); button.append(marker, text); button.addEventListener('click', () => { openRoom(item.id); closeMobileSidebar(); });
+      text.append(title, meta); button.append(marker, text); button.addEventListener('click', () => { if (room.view !== 'room') setView('room'); openRoom(item.id); closeMobileSidebar(); });
       const row = roomElement('div','room-row'), menu = roomButton('⋯','room-more',() => manageRoom(item));
       menu.title = '대화 관리'; menu.setAttribute('aria-label', item.title + ' 관리');
       row.append(button,menu); fragment.append(row);
@@ -1325,14 +1289,14 @@
     $('room-list').replaceChildren(fragment); $('room-count').textContent = String(visible.length);
   }
   function renderRoomProjects() {
-    const signature = JSON.stringify(state.projects.map(project => [project.id, project.name]));
+    const signature = JSON.stringify(state.projects.map(project => [project.id, project.name, project.git]));
     if (signature === room.projectsSignature) return;
     room.projectsSignature = signature;
     const select = $('room-project'), selected = select.value;
     select.replaceChildren(new Option('연결 안 함', ''), ...state.projects.map(project => new Option(project.name, project.id)));
     select.value = state.projects.some(project => project.id === selected) ? selected : '';
     $('room-project-field').hidden = !state.projects.length;
-    resetRoomAccess();
+    if (select.value !== selected) resetRoomAccess(); else showAccess();
     const link = $('room-link-project'), linked = link.value;
     link.replaceChildren(new Option('프로젝트 선택', ''), ...state.projects.map(project => new Option(project.name, project.id)));
     link.value = state.projects.some(project => project.id === linked) ? linked : '';
@@ -1352,10 +1316,11 @@
     $('room-input').placeholder = running ? '끼어들어 말하기 · 지금 답변이 끝나면 바로 반영합니다' : data ? '이어서 말하기' : '무엇을 함께 해볼까요?';
     $('room-delete').disabled = running || room.busy;
     $('room-access').disabled = $('room-link-apply').disabled = running || room.busy;
-    for (const button of document.querySelectorAll('#room-messages [data-idle-only]')) button.disabled = running || room.busy || elsewhere;
+    for (const button of document.querySelectorAll('#room-surface [data-idle-only]')) button.disabled = running || room.busy || elsewhere;
     $('room-hint').textContent = !state.online ? '중계 프로그램 연결을 확인하고 있습니다.' : !toolsReady() ? '왼쪽 연결 상태에서 두 AI의 로그인을 확인해주세요.' : !modelSettingsReady() ? '두 AI의 모델 설정을 확인해주세요.' : elsewhere ? '다른 작업이나 대화가 끝나면 보낼 수 있습니다.' : '@Claude나 @GPT를 쓰면 먼저 답할 AI를 정할 수 있습니다.';
-    const last = data && data.messages.findLast(message => message.from === 'claude' || message.from === 'codex'), pending = data && data.messages.some(message => message.kind === 'command' && message.status === 'pending'), command = running && data.messages.findLast(message => message.kind === 'command' && message.status === 'running'), paused = Boolean(data && !running && data.next);
-    $('room-status').hidden = !running && !paused;
+    const last = data && data.messages.findLast(message => message.from === 'claude' || message.from === 'codex'), pending = data && data.messages.some(message => message.kind === 'command' && message.status === 'pending'), command = running && data.messages.findLast(message => message.kind === 'command' && message.status === 'running'), task = data && currentRoomTask(data), waitingPlan = Boolean(data && !running && planWaiting(data)), upNext = data && (data.next || task && task.owner), paused = Boolean(data && !running && !waitingPlan && upNext);
+    $('method-field').hidden = room.view === 'room' && Boolean(room.id);
+    $('room-status').hidden = !running && !paused && !waitingPlan;
     $('room-continue').hidden = !paused || pending; $('room-continue').disabled = !ready || room.busy || elsewhere;
     $('room-options').disabled = $('room-turns').disabled = running || room.busy;
     if (running) {
@@ -1364,10 +1329,11 @@
       const progress = command ? '명령 실행 중' : `${roomNames[data.next] || 'AI'} 답변 중 · ${data.turns+1}/${data.batchLimit || data.maxTurns}회`;
       $('room-status-text').textContent = stopping ? '답변을 중단하고 있습니다.' : `${progress} · ${seconds}초 · 다음: ${roomNames[data.expectedNext] || '미정'}`;
     }
+    if (waitingPlan) $('room-status-text').textContent = '역할 분담을 확인하고 시작해주세요.';
     if (paused) {
       const retry = last && last.status !== 'completed';
-      $('room-status-text').textContent = pending ? '명령 실행을 허용할지 정해주세요.' : data.pausedReason || (retry ? `${roomNames[data.next]}의 답변이 끝나지 않았습니다.` : `${roomNames[data.next]}에게 넘기기 전에 멈췄습니다.`);
-      $('room-continue').textContent = retry ? '다시 답하기' : `${roomNames[data.next]}에게 넘기기`;
+      $('room-status-text').textContent = pending ? '명령 실행을 허용할지 정해주세요.' : data.pausedReason || (retry ? `${roomNames[upNext]}의 답변이 끝나지 않았습니다.` : `${roomNames[upNext]}에게 넘기기 전에 멈췄습니다.`);
+      $('room-continue').textContent = retry ? '다시 답하기' : `${roomNames[upNext]}에게 넘기기`;
     }
   }
   function roomElement(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
@@ -1416,6 +1382,72 @@
     if (message.output) { const details = roomElement('details', 'room-activity'); details.open = failed || message.status === 'failed'; details.append(roomElement('summary', '', '실행 결과 보기'), roomElement('pre', 'room-output', message.output)); box.append(details); }
     return box;
   }
+  function roomCommitNode(message) {
+    const box = roomElement('div', 'room-commit');
+    const people = [message.builders.length ? '구현 ' + message.builders.join(', ') : '', message.by === 'user' ? '사용자가 바로 커밋' : '검토 ' + roomNames[message.by], `파일 ${message.files.length}개`].filter(Boolean).join(' · ');
+    box.append(roomElement('strong', '', '커밋 · ' + message.subject), roomElement('p', 'room-note', `${message.sha.slice(0, 7)} · ${people}`), roomElement('p', 'room-note', message.checked ? '명령 정상 종료: ' + message.checked : '실행 확인 없이 커밋했습니다.'));
+    return box;
+  }
+  function openRoomTasks(data) { return data.plan ? data.plan.tasks.filter(task => !task.done) : []; }
+  function currentRoomTask(data) { return data.git && data.plan && data.plan.approved ? openRoomTasks(data)[0] : null; }
+  function planWaiting(data) { return Boolean(data.git && data.canWrite && data.plan && !data.plan.approved && openRoomTasks(data).length); }
+  function gitAction(action, extra) { return roomAction(() => api('/api/rooms/' + encodeURIComponent(room.id) + '/git', { action, ...extra }, 'POST', 6 * 60 * 1000)); }
+  function renderRoomPlan() {
+    const data = room.data, target = $('room-plan'), show = Boolean(data && data.status === 'idle' && planWaiting(data));
+    target.hidden = !show;
+    if (!show) { room.planShown = null; return; }
+    const signature = JSON.stringify([data.id, data.plan]);
+    if (room.planShown === signature) return;
+    room.planShown = signature;
+    const rows = openRoomTasks(data).map(task => {
+      const row = roomElement('li', 'plan-task'), owner = document.createElement('select'), title = document.createElement('input');
+      owner.append(new Option('GPT', 'codex'), new Option('Claude', 'claude')); owner.value = task.owner; owner.setAttribute('aria-label', '담당');
+      title.value = task.title; title.maxLength = 200; title.setAttribute('aria-label', '할 일');
+      const remove = roomButton('빼기', 'button-quiet', () => { row.remove(); start.disabled = !list.children.length; });
+      row.append(owner, title, remove); if (task.reason) row.append(roomElement('small', 'muted', task.reason));
+      row.read = () => ({ id: task.id, owner: owner.value, title: title.value });
+      return row;
+    });
+    const list = roomElement('ol'); list.append(...rows);
+    const start = roomButton('이대로 시작', 'button-primary', () => roomAction(() => roomPost('plan', { approve: true, tasks: [...list.children].map(row => row.read()), maxTurns: Number($('room-turns').value), modelSettings: state.modelSettings })));
+    start.dataset.idleOnly = '';
+    target.replaceChildren(roomElement('strong', '', '역할 분담 확인'), roomElement('p', 'room-note', '담당과 내용을 바꿀 수 있습니다. 만든 AI가 아닌 쪽이 검토하고, 통과하면 할 일마다 커밋합니다.'), list, start);
+    if (atBottom) requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
+  }
+  function renderRoomGit() {
+    const data = room.data, git = data.git, target = $('room-git-body');
+    $('room-git').hidden = !git && !data.gitAvailable;
+    const signature = JSON.stringify([data.id, git, data.plan, data.canWrite, data.gitAvailable]);
+    if (room.gitShown === signature) return;
+    room.gitShown = signature;
+    const action = (text, style, run) => { const button = roomButton(text, style, run); button.dataset.idleOnly = ''; return button; };
+    if (!git) {
+      const start = action('작업 브랜치 만들기', 'button-secondary', () => gitAction('start')); start.hidden = !data.canWrite;
+      target.replaceChildren(roomElement('p', 'room-note', data.canWrite ? '역할을 나눠 개발하고 할 일마다 커밋합니다.' : '파일 수정을 허용하면 작업 브랜치를 만들 수 있습니다.'), start);
+      return;
+    }
+    const nodes = [roomElement('p', 'room-branch', git.branch), roomElement('p', 'room-note', `기준 ${git.base} · 커밋 이메일 ${git.email}`)];
+    if (data.plan) {
+      const list = roomElement('ol', 'git-tasks');
+      for (const task of data.plan.tasks) { const item = roomElement('li', task.done ? 'is-done' : '', `${roomNames[task.owner]} · ${task.title}`); if (task.done) item.append(roomElement('span', 'sr-only', ' 완료')); list.append(item); }
+      nodes.push(list);
+      if (currentRoomTask(data)) nodes.push(action('계획 바꾸기', 'button-quiet', () => roomAction(() => roomPost('plan', { approve: false }))));
+    }
+    if (git.pending.length) nodes.push(roomElement('p', 'room-note', '커밋 전: ' + git.pending.slice(0, 8).join(', ') + (git.pending.length > 8 ? ` 외 ${git.pending.length - 8}개` : '')), action('검토 없이 지금 커밋', 'button-quiet', () => gitAction('commit')));
+    if (git.held.length) nodes.push(roomElement('p', 'inline-error', '비밀 정보일 수 있어 커밋에서 뺐습니다: ' + git.held.join(', ')));
+    for (const commit of git.commits) nodes.push(roomElement('p', 'git-commit', commit.sha.slice(0, 7) + ' ' + commit.subject));
+    if (git.commits.length && git.remote && !git.pushed) {
+      const push = action('푸시', 'button-primary', () => {
+        if (push.dataset.confirm !== 'yes') { push.dataset.confirm = 'yes'; push.textContent = `${git.remote}에 커밋 ${git.commits.length}개 올리기`; return; }
+        gitAction('push');
+      });
+      nodes.push(push);
+    }
+    if (git.commits.length && !git.remote) nodes.push(roomElement('p', 'room-note', '연결된 원격 저장소가 없어 푸시할 수 없습니다.'));
+    if (git.prUrl) { const link = roomElement('a', 'text-link', 'GitHub에서 PR 만들기 ↗'); link.href = git.prUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; nodes.push(link); }
+    nodes.push(action(`폴더를 ${git.base} 브랜치로 되돌리기`, 'button-quiet', () => gitAction('leave')));
+    target.replaceChildren(...nodes);
+  }
   function roomMessageNode(message) {
     const node = document.createElement('article'); node.className = 'room-message'; node.dataset.from = message.from;
     const body = document.createElement('div'); body.className = 'room-body';
@@ -1424,7 +1456,7 @@
       return node;
     }
     if (message.from === 'system') {
-      if (message.kind === 'command') body.append(roomCommandNode(message)); else body.append(roomElement('p', 'room-notice', message.text));
+      if (message.kind === 'command') body.append(roomCommandNode(message)); else if (message.kind === 'commit') body.append(roomCommitNode(message)); else body.append(roomElement('p', 'room-notice', message.text));
       if (message.changes && message.changes.length) body.append(roomChangesNode(message));
       if (message.changeError) body.append(roomElement('p', 'inline-error', message.changeError));
       node.append(body); return node;
@@ -1454,6 +1486,7 @@
     if (message.error) { const error = document.createElement('p'); error.className = message.status === 'stopped' ? 'room-note' : 'inline-error'; error.textContent = message.error; body.append(error); }
     if (message.changes && message.changes.length) body.append(roomChangesNode(message));
     if (message.changeError) body.append(roomElement('p', 'inline-error', message.changeError));
+    if (message.planUpdated) body.append(roomElement('p', 'room-note', '역할 분담을 제안했습니다.'));
     if (message.memoUpdated) body.append(roomElement('p', 'room-note', '공유 메모를 고쳤습니다.'));
     if (message.status === 'completed' && message.note && message.note !== message.text) {
       const handoff = document.createElement('p'); handoff.className = 'room-handoff'; handoff.dataset.to = message.next || 'user';
@@ -1486,7 +1519,7 @@
       $('room-meta').textContent = [data.projectName ? `${data.projectName} 폴더 ${data.canWrite ? '수정 가능' : '읽기 전용'}` : '', usage ? `누적 ${tokenNumber(usage)} 토큰` : '', data.persistenceWarning].filter(Boolean).join(' · ');
       $('room-meta').title = data.workDir || '';
     }
-    renderRoomPanel();
+    renderRoomPanel(); renderRoomPlan();
     renderRoomControls();
   }
   function renderRoomPanel() {
@@ -1502,6 +1535,7 @@
     $('room-folder').textContent = data.workDir || '연결한 프로젝트가 없습니다.';
     $('room-link').hidden = Boolean(data.workDir) || !state.projects.length;
     $('room-access-field').hidden = !data.workDir; $('room-access').checked = data.canWrite;
+    renderRoomGit();
     syncMemoConflict();
     if (room.shownUsage !== data.usage) {
       room.shownUsage = data.usage;
@@ -1707,7 +1741,7 @@
       if (!id && $('room-project').value) {
         const projectId = $('room-project').value;
         const write = $('room-new-access').checked && room.writeProjectId === projectId;
-        Object.assign(payload,{ projectId, access:write ? 'write' : 'read', writeProjectId:write ? projectId : null });
+        Object.assign(payload,{ projectId, access:write ? 'write' : 'read', writeProjectId:write ? projectId : null, git:write && !$('room-new-git-field').hidden && $('room-new-git').checked });
       }
       const response = await api(id ? '/api/rooms/' + encodeURIComponent(id) + '/messages' : '/api/rooms', payload, 'POST', 90000);
       if (room.drafts[id || 'new'] === value) saveRoomDraft(id, '');
@@ -1733,7 +1767,10 @@
   });
   function showAccess() {
     const project = $('room-project'), write = $('room-new-access').checked;
-    $('room-project-write').hidden = !project.value;
+    $('room-project-write').hidden = $('room-project-settings').hidden = !project.value;
+    const canBranch = write && Boolean(state.projects.find(item => item.id === project.value)?.git);
+    if (canBranch === $('room-new-git-field').hidden) { $('room-new-git').checked = canBranch; if (canBranch) $('room-turns').value = '20'; }
+    $('room-new-git-field').hidden = !canBranch;
     const label = $('room-permission');
     label.hidden = !project.value;
     label.textContent = project.value ? project.selectedOptions[0].text + (write ? ' · 파일 수정 허용' : ' · 읽기 전용') : '';
@@ -1749,7 +1786,41 @@
     room.writeProjectId = $('room-new-access').checked ? $('room-project').value : null;
     showAccess();
   };
-  $('new-room').addEventListener('click', () => { openRoom(null); closeMobileSidebar(); $('room-input').focus({ preventScroll: true }); });
+  function newRoom() { if (room.view !== 'room') setView('room'); openRoom(null); closeMobileSidebar(); $('room-input').focus({ preventScroll: true }); }
+  function chooseRoomProject(id) {
+    renderRoomProjects();
+    if (room.id) { $('room-link-project').value = id; return; }
+    $('room-project').value = id; resetRoomAccess();
+  }
+  $('new-room').addEventListener('click', newRoom);
+  $('method').addEventListener('change', async () => {
+    const method = $('method').value, text = room.view === 'room' ? $('room-input').value : $('task').value;
+    if (method === 'chat') { newRoom(); setRoomInput(text); saveRoomDraft(null, text); renderRoomControls(); return; }
+    const projectId = room.view === 'room' && $('room-project').value;
+    if (room.view === 'room') { setRoomInput(''); saveRoomDraft(null, ''); setView('work'); }
+    if (method !== 'question') state.workflow = method;
+    switchMode(method === 'question' ? 'question' : 'project');
+    if (method !== 'question' && projectId && projectId !== state.selectedProjectId) await selectProject(projectId);
+    newQuestion(); $('task').value = text; draftForCurrent(); resizeComposer(); renderMode(); updateControls();
+  });
+  $('project-dialog').addEventListener('close', () => { if (state.editing && !state.projectDirty) closeProjectEditor(); });
+  $('room-project-add').addEventListener('click', () => showProjectEditor(null));
+  $('room-project-settings').addEventListener('click', () => showProjectEditor(state.projects.find(project => project.id === $('room-project').value) || null));
+  $('room-clone').addEventListener('click', () => { cloneError(''); $('clone-dialog').showModal(); });
+  $('clone-cancel').addEventListener('click', () => $('clone-dialog').close());
+  $('clone-pick').addEventListener('click', () => pickPath('folder', 'clone-parent', false));
+  $('clone-form').addEventListener('submit', async event => {
+    event.preventDefault(); if (state.projectBusy) return;
+    const payload = { url: $('clone-url').value.trim(), parent: $('clone-parent').value.trim() };
+    state.projectBusy = true; cloneError(''); $('clone-status').textContent = '저장소를 받고 있습니다. 크기에 따라 몇 분 걸릴 수 있습니다.'; $('clone-status').hidden = false; updateControls();
+    try {
+      const { project } = await api('/api/git/clone', payload, 'POST', 11 * 60 * 1000);
+      state.projects = [...state.projects.filter(item => item.id !== project.id), { ...project, git: true }]; useProject(project.id); renderProject();
+      $('clone-url').value = ''; $('clone-dialog').close();
+      chooseRoomProject(project.id);
+    } catch (error) { cloneError(error.message); }
+    finally { state.projectBusy = false; $('clone-status').hidden = true; updateControls(); void refresh(); }
+  });
   const desktop = matchMedia('(min-width: 1200px)');
   room.panelOpen = desktop.matches;
   function closeOverlay() {
@@ -1840,22 +1911,7 @@
   setInterval(() => { if (roomRunning() && !document.hidden) renderRoomControls(); },1000);
   $('room-access').addEventListener('change', () => { const access = $('room-access').checked ? 'write' : 'read'; roomAction(async () => { try { await roomPost('settings', { access }); } finally { renderRoomPanel(); } }); });
   $('room-link-apply').addEventListener('click', () => { const projectId = $('room-link-project').value; if (projectId) roomAction(() => roomPost('settings', { projectId, access: 'read' })); });
-  $('mode-room').addEventListener('click', () => setView('room'));
-  for (const mode of ['question', 'project']) $('mode-' + mode).addEventListener('click', () => setView('work'));
-
-  $('mode-question').addEventListener('click', () => switchMode('question'));
-  $('mode-project').addEventListener('click', () => switchMode('project'));
-  $('workflow-standard').addEventListener('click', () => switchProjectWorkflow('standard'));
-  $('workflow-goal').addEventListener('click', () => switchProjectWorkflow('goal'));
-  const modeOrder = ['room', 'question', 'project'];
-  for (const mode of modeOrder) $('mode-' + mode).addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const target = modeOrder[event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (modeOrder.indexOf(mode) + (event.key === 'ArrowLeft' ? 2 : 1)) % 3];
-    if ($('mode-' + target).disabled) return;
-    event.preventDefault(); $('mode-' + target).click(); $('mode-' + target).focus();
-  });
-  $('new-question').addEventListener('click', newQuestion);
-  $('sidebar-new-project').addEventListener('click', () => { if (state.projectBusy || state.requestBusy || state.editing || isActive(state.activeRun) || !state.online) return; switchMode('project'); if (!state.editing) showProjectEditor(null); closeMobileSidebar(); });
+  $('sidebar-new-project').addEventListener('click', () => { closeMobileSidebar(); showProjectEditor(null); });
   $('sidebar-toggle').addEventListener('click', toggleSidebar);
   $('sidebar-close').addEventListener('click', toggleSidebar);
   $('sidebar-backdrop').addEventListener('click', () => setMobileSidebar(false));
@@ -1891,7 +1947,7 @@
   $('project-cancel').addEventListener('click', closeProjectEditor);
   $('project-form').addEventListener('input', () => { state.projectDirty = true; $('project-delete').dataset.confirm = ''; $('project-delete').textContent = '등록 삭제'; projectError(''); updateControls(); });
   $('project-form').addEventListener('submit', async event => {
-    event.preventDefault(); if (state.mode !== 'project' || state.projectBusy || isActive(state.activeRun)) return;
+    event.preventDefault(); if (state.projectBusy || isActive(state.activeRun)) return;
     const payload = projectPayload();
     if (!payload.workDir) { projectError('작업할 폴더를 선택해주세요.'); return; }
     state.projectBusy = true; projectError(''); updateControls();
@@ -1902,6 +1958,7 @@
       await api('/api/projects/' + encodeURIComponent(project.id) + '/select', {});
       state.projects = [...state.projects.filter(item => item.id !== project.id), project]; useProject(project.id); closeProjectEditor();
       state.projectSignature = ''; renderProject();
+      if (room.view === 'room') { await refresh(); chooseRoomProject(project.id); }
     } catch (error) { projectError(error.message); }
     finally { state.projectBusy = false; updateControls(); await refresh(); }
   });
@@ -1918,10 +1975,9 @@
   $('pick-source-file').addEventListener('click', () => pickPath('source', 'project-source', false));
   $('pick-source-folder').addEventListener('click', () => pickPath('folder', 'project-source', false));
   $('pick-rules').addEventListener('click', () => pickPath('rules', 'project-rules', true));
-  $('history-project').addEventListener('change', () => { state.historySignature = ''; renderHistory(state.history); });
   window.addEventListener('beforeunload', event => { if (state.projectDirty) { event.preventDefault(); event.returnValue = ''; } });
   $('run-form').addEventListener('submit', async (event) => {
-    event.preventDefault(); if (state.requestBusy || isActive(state.activeRun) || state.projectBusy || state.mode === 'project' && state.editing) return;
+    event.preventDefault(); if (state.requestBusy || isActive(state.activeRun) || state.projectBusy) return;
     if (state.mode === 'project' && !projectIsValid(selectedProject())) { inlineError('프로젝트 설정을 저장하고 선택해주세요.'); $('project-select').focus(); return; }
     const goal = isGoalComposer();
     const task = $('task').value.trim(); if (!task) { inlineError(state.mode === 'question' ? '질문을 입력해주세요.' : goal ? '만들 결과물의 목표를 입력해주세요.' : '이번에 수정할 내용을 입력해주세요.'); $('task').focus(); return; }

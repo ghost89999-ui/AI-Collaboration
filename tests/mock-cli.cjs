@@ -17,6 +17,23 @@ else {
   const self = provider === 'codex' ? 'GPT' : 'Claude', peer = self === 'GPT' ? 'CLAUDE' : 'GPT';
   const turn = history.filter(item=>['GPT','Claude'].includes(item.from)).length + 1;
   const ending = request.includes('끝') ? 'NEXT: USER | 확인해 주세요' : `NEXT: ${peer} | ${turn}번 내용을 검토해줘`;
+  const planning = prompt.includes('[Git 작업: 계획 단계]'), task = prompt.match(/지금 할 일: (.+) \(담당 (GPT|Claude), 검토/);
+  // In git rooms the mock follows the room's plan: propose, agree, build one's own task, approve the other's.
+  if (planning || task) {
+    let reply;
+    if (planning) reply = prompt.includes('현재 계획:\n(아직 없음)')
+      ? `이렇게 나누면 좋겠습니다.\n<plan>\nGPT | 첫 기능 | 화면 작업\nClaude | 둘째 기능 | 구조 정리\n</plan>\nNEXT: ${peer} | 분담이 괜찮은지 봐줘`
+      : '동의합니다.\n\nNEXT: USER | 승인해 주세요';
+    else if (task[2] === self && !prompt.includes(`(마지막 수정: ${self})`)) {
+      fs.writeFileSync(task[1].replace(' ','-')+'.txt',self+'\n');
+      if (request.includes('비밀')) fs.writeFileSync('.env','KEY=1\n');
+      if (request.includes('설정변조')) fs.appendFileSync('.git/config','[core]\n\tpager = evil\n');
+      reply = request.includes('혼자승인') ? `만들었습니다.\nCOMMIT: ${task[1]} 추가\nNEXT: USER | 끝` : `만들었습니다.\n\nNEXT: ${peer} | 검토해줘`;
+    } else reply = `문제없습니다.\n\nCOMMIT: ${task[1]} 추가\nNEXT: ${peer} | 다음 일을 해줘`;
+    if (provider === 'claude') print({type:'result',subtype:'success',result:reply,usage:{input_tokens:10,output_tokens:5}});
+    else { print({type:'item.completed',item:{type:'agent_message',text:reply}}); print({type:'turn.completed',usage:{input_tokens:10,output_tokens:5}}); }
+    process.exit(0);
+  }
   const body = request.includes('반복테스트') ? '같은 제안입니다.' : `**${self}**의 ${turn}번째 의견입니다.\n\n- 요청: ${request}`;
   if (request.includes('실패')) { process.stderr.write('모의 오류'); process.exit(1); }
   if (request.includes('수정')) {

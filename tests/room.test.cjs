@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {spawn} = require('node:child_process');
+const {spawn, execFileSync} = require('node:child_process');
 
 const root = path.join(__dirname,'..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'ai-room-'));
@@ -310,6 +310,135 @@ test('explicit consensus, repeated replies and a counted final summary',async()=
   assert.equal(summary.messages.at(-1).from,'claude');
   assert.equal(summary.messages.at(-1).summary,true);
   assert.equal(summary.next,null);
+});
+
+const git = (dir, ...args) => execFileSync('git',['-C',dir,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+function identify(dir) { git(dir,'config','user.name','Tester'); git(dir,'config','user.email','tester@example.invalid'); }
+// A bare "remote" plus a copy received through the app, the way a user would start.
+async function createRepository() {
+  const home = fs.mkdtempSync(path.join(projectsDir,'git-')), remote = path.join(home,'sample.git'), seed = path.join(home,'seed'), parent = path.join(home,'work');
+  fs.mkdirSync(parent);
+  execFileSync('git',['init','-q','--bare','-b','main',remote]);
+  execFileSync('git',['init','-q','-b','main',seed]);
+  identify(seed);
+  fs.writeFileSync(path.join(seed,'app.txt'),'start\n');
+  git(seed,'add','.'); git(seed,'commit','-qm','start'); git(seed,'remote','add','origin',remote); git(seed,'push','-q','origin','main');
+  const {status,data} = await call('/api/git/clone',{url:remote,parent});
+  assert.equal(status,201,JSON.stringify(data));
+  const dir = data.project.workDir;
+  identify(dir);
+  return {dir,seed,remote,parent,projectId:data.project.id};
+}
+const gitRoom = (repo, text, extra = {}) => create(text,{projectId:repo.projectId,access:'write',git:true,maxTurns:20,...extra});
+const approve = (id, room, change = tasks=>tasks) => call(`/api/rooms/${id}/plan`,{approve:true,maxTurns:20,tasks:change(room.plan.tasks.filter(task=>!task.done))});
+
+test('git work: plan, approval, cross-review, one commit per task, then push on request', async()=>{
+  const repo = await createRepository();
+  // A newer remote commit is picked up before the work branch starts.
+  fs.writeFileSync(path.join(repo.seed,'newer.txt'),'x'); git(repo.seed,'add','.'); git(repo.seed,'commit','-qm','newer'); git(repo.seed,'push','-q','origin','main');
+  const id = await gitRoom(repo,'기능을 만들어줘');
+  let room = await until(id,idle);
+  assert.match(room.git.branch,/^ai\/\d{8}-[a-f0-9]{6}$/);
+  assert.equal(git(repo.dir,'branch','--show-current'),room.git.branch);
+  assert.ok(fs.existsSync(path.join(repo.dir,'newer.txt')));
+  assert.deepEqual(room.plan.tasks.map(task=>[task.owner,task.title]),[['codex','첫 기능'],['claude','둘째 기능']]);
+  assert.equal(room.plan.approved,false);
+  assert.equal(git(repo.dir,'status','--porcelain'),'','nothing is edited before approval');
+  assert.ok(calls().slice(-2).every(item=>!item.args.includes('workspace-write') && !item.args.includes('acceptEdits')));
+  assert.equal((await call(`/api/rooms/${id}/git`,{action:'push'})).status,409);
+
+  assert.equal((await approve(id,room)).status,202);
+  room = await until(id,data=>idle(data) && data.git.commits.length === 2);
+  assert.ok(room.plan.tasks.every(task=>task.done && task.sha));
+  assert.equal(room.next,null);
+  const commits = room.messages.filter(message=>message.kind === 'commit');
+  assert.deepEqual(commits.map(item=>[item.builders,item.by,item.files,item.checked]),[[['GPT'],'claude',['첫-기능.txt'],null],[['Claude'],'codex',['둘째-기능.txt'],null]]);
+  assert.match(git(repo.dir,'log','-1','--format=%B'),/^둘째 기능 추가\n\nImplemented-by: Claude\nReviewed-by: GPT$/);
+  assert.equal(git(repo.remote,'branch','--format=%(refname:short)'),'main','nothing is pushed without the user');
+
+  const pushed = await call(`/api/rooms/${id}/git`,{action:'push'});
+  assert.equal(pushed.status,200,JSON.stringify(pushed.data));
+  assert.equal(pushed.data.git.pushed,true);
+  assert.equal(git(repo.remote,'rev-parse',room.git.branch),room.git.commits[1].sha);
+  assert.equal(git(repo.remote,'rev-parse','main'),git(repo.seed,'rev-parse','main'));
+  assert.equal((await call(`/api/rooms/${id}/git`,{action:'leave'})).status,200);
+  assert.equal(git(repo.dir,'branch','--show-current'),'main');
+});
+
+test('git work: the user can reassign tasks, and an AI cannot approve its own edit', async()=>{
+  const repo = await createRepository(), id = await gitRoom(repo,'혼자승인 해줘');
+  const room = await until(id,idle);
+  assert.equal((await call(`/api/rooms/${id}/plan`,{approve:true,tasks:[{id:'unknown',owner:'codex',title:'x'}]})).status,409);
+  await approve(id,room,tasks=>[{...tasks[0],owner:'claude'}]);
+  const done = await until(id,data=>idle(data) && data.git.commits.length === 1);
+  assert.equal(done.plan.tasks.length,1);
+  const commit = done.messages.find(message=>message.kind === 'commit');
+  assert.deepEqual([commit.builders,commit.by],[['Claude'],'codex']);
+  assert.ok(done.messages.some(message=>/커밋 전에 GPT의 검토가 필요합니다/.test(message.text)));
+});
+
+test('git work: hooks never run, secrets stay out and AI edits to git settings are reverted', async()=>{
+  const repo = await createRepository(), hook = path.join(repo.dir,'.git','hooks','pre-commit');
+  fs.mkdirSync(path.dirname(hook),{recursive:true});
+  fs.writeFileSync(hook,'#!/bin/sh\ntouch hook-ran\n',{mode:0o755});
+  const id = await gitRoom(repo,'비밀 파일도 만들어줘');
+  await approve(id,await until(id,idle));
+  let room = await until(id,data=>idle(data) && data.git.commits.length === 2);
+  assert.deepEqual(room.git.held,['.env']);
+  assert.ok(!git(repo.dir,'ls-files').includes('.env'));
+  assert.ok(!fs.existsSync(path.join(repo.dir,'hook-ran')));
+
+  const other = await createRepository(), config = fs.readFileSync(path.join(other.dir,'.git','config'),'utf8');
+  const second = await gitRoom(other,'설정변조');
+  await approve(second,await until(second,idle));
+  room = await until(second,data=>idle(data) && data.messages.at(-1).status === 'failed');
+  assert.match(room.messages.at(-1).error,/Git 설정/);
+  assert.equal(fs.readFileSync(path.join(other.dir,'.git','config'),'utf8'),config);
+  assert.equal(room.git.commits.length,0);
+});
+
+test('git work: uncommitted user changes are protected, and each room returns to its own branch', async()=>{
+  const repo = await createRepository();
+  fs.writeFileSync(path.join(repo.dir,'app.txt'),'mine\n');
+  const blocked = await call('/api/rooms',{text:'작업',projectId:repo.projectId,access:'write',git:true});
+  assert.equal(blocked.status,409);
+  assert.match(blocked.data.message,/app\.txt/);
+  assert.equal(git(repo.dir,'branch','--show-current'),'main');
+  git(repo.dir,'checkout','-q','app.txt');
+  const first = await gitRoom(repo,'첫 작업');
+  const one = await until(first,idle);
+  const second = await gitRoom(repo,'다른 작업');
+  const two = await until(second,idle);
+  assert.equal(two.git.base,'main');
+  await approve(first,one);
+  await until(first,data=>idle(data) && data.git.commits.length === 2);
+  assert.equal(git(repo.dir,'branch','--show-current'),one.git.branch);
+  assert.equal(git(repo.dir,'rev-parse',two.git.branch),git(repo.dir,'rev-parse','main'));
+});
+
+test('git work: a user can commit a finished step without waiting for a review', async()=>{
+  const repo = await createRepository(), id = await gitRoom(repo,'작업');
+  const room = await until(id,idle);
+  assert.equal((await call(`/api/rooms/${id}/plan`,{approve:true,maxTurns:1,tasks:room.plan.tasks})).status,202);
+  const paused = await until(id,data=>idle(data) && data.git.pending.length === 1);
+  assert.equal(paused.git.commits.length,0);
+  const {status,data} = await call(`/api/rooms/${id}/git`,{action:'commit'});
+  assert.equal(status,200,JSON.stringify(data));
+  assert.equal(data.git.commits[0].subject,'첫 기능');
+  assert.equal(data.next,'claude');
+  assert.match(git(repo.dir,'log','-1','--format=%B'),/Approved-by: 사용자/);
+});
+
+test('cloning rejects unsafe addresses and never overwrites a folder', async()=>{
+  const repo = await createRepository();
+  for (const url of ['--upload-pack=x','https://user:token@github.com/a/b','ext::sh -c x','file:///etc','http://example.com/a/b']) {
+    assert.equal((await call('/api/git/clone',{url,parent:repo.parent})).status,400,url);
+  }
+  assert.equal((await call('/api/git/clone',{url:repo.remote,parent:repo.parent})).status,409);
+  assert.equal((await call('/api/git/clone',{url:repo.remote,parent:temp})).status,400);
+  const plain = await createProject({});
+  assert.equal((await call('/api/rooms',{text:'x',projectId:plain.projectId,access:'write',git:true})).status,400);
+  assert.equal((await call('/api/rooms',{text:'x',projectId:repo.projectId,access:'read',git:true})).status,400);
 });
 
 test('the existing question workflow still works', async()=>{
