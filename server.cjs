@@ -681,7 +681,7 @@ function snapshotEntryIsFile(root, relative) {
 const ROOM_TEXT_LIMIT = 20000;
 const ROOM_REPLY_LIMIT = 60000;
 const ROOM_TRANSCRIPT_LIMIT = 90000;
-const ROOM_MAX_TURNS = 12;
+const ROOM_MAX_TURNS = 20;
 const ROOM_MEMO_LIMIT = 6000;
 const ROOM_COMMAND_TIMEOUT = 8 * 60 * 1000;
 const ROOM_BACKUP_FILE_LIMIT = 20 * 1024 * 1024;
@@ -699,17 +699,59 @@ function saveRoomSafely(room) {
 }
 function roomSummary(room) {
   const {id,title,status,updatedAt} = room;
-  return {id,title,status,updatedAt,projectName:room.projectSnapshot?.name || null};
+  return {id,title,status,updatedAt,pinned:!!room.pinned,archived:!!room.archived,projectId:room.projectSnapshot?.id || null,projectName:room.projectSnapshot?.name || null};
 }
 function publicRoom(room) {
-  const {messages,maxTurns,turns,next,persistenceWarning} = room;
-  return {...roomSummary(room),canWrite:roomCanWrite(room),memo:room.memo || null,workDir:room.projectSnapshot?.workDir || null,messages,maxTurns,turns,next,persistenceWarning,usage:summarizeUsage(room.modelCalls)};
+  const {messages,maxTurns,turns,batchLimit,next,persistenceWarning,policy,pausedReason,expectedNext} = room;
+  const usage = summarizeUsage(room.modelCalls);
+  for (const [provider,stats] of Object.entries(usage.byProvider)) {
+    const measured = room.modelCalls.filter(call=>call.provider === provider && Number.isFinite(call.durationMs));
+    stats.meanMs = measured.length ? Math.round(measured.reduce((sum,c)=>sum+c.durationMs,0)/measured.length) : null;
+  }
+  return {...roomSummary(room),canWrite:roomCanWrite(room),memo:room.memo || null,workDir:room.projectSnapshot?.workDir || null,
+    messages,maxTurns,turns,batchLimit,next,persistenceWarning,usage,policy,pausedReason,expectedNext};
+}
+function roomPage(room, end = room.messages.length) {
+  const offset = Math.max(0,end-50);
+  return {offset,messages:room.messages.slice(offset,end)};
+}
+function roomFiles(room) {
+  const files = new Map();
+  for (const message of room.messages) if (!message.undone) {
+    for (const change of message.changes || []) files.set(change.path,message.id);
+  }
+  return [...files];
+}
+function subscribeRooms(req,res,roomId,snapshot) {
+  res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});
+  const stream = {res,roomId};
+  roomStreams.add(stream);
+  res.write('data: '+JSON.stringify(snapshot)+'\n\n');
+  const tick = setInterval(()=>res.write(': heartbeat\n\n'),15000);
+  res.on('close',()=>{clearInterval(tick);roomStreams.delete(stream);});
+}
+function sendRoomList(payload) {
+  for (const stream of roomStreams) if (!stream.roomId) stream.res.write('data: '+JSON.stringify(payload)+'\n\n');
+}
+const lastSummary = new WeakMap();
+function publishRoom(room) {
+  const item = roomSummary(room), signature = JSON.stringify(item);
+  if (lastSummary.get(room) === signature) return;
+  lastSummary.set(room,signature);
+  sendRoomList({item});
+}
+function memoTime(room) {
+  return new Date(Math.max(Date.now(),(Date.parse(room.memo?.updatedAt) || 0)+1)).toISOString();
 }
 function roomCanWrite(room) { return room.access === 'write' && !!room.projectSnapshot; }
 function sendRoom(room, payload) {
+  if (payload.message && payload.message.status !== 'running') publishRoom(room);
+  if (payload.message) payload.index = room.messages.lastIndexOf(payload.message);
+  if (payload.message?.changes?.length) payload.files = roomFiles(room);
   for (const stream of roomStreams) if (stream.roomId === room.id) stream.res.write('data: '+JSON.stringify(payload)+'\n\n');
 }
 function sendRoomState(room) {
+  publishRoom(room);
   const {messages,...state} = publicRoom(room);
   sendRoom(room,{type:'room',room:state});
 }
@@ -791,7 +833,7 @@ function roomTranscript(room, current) {
 function roomScope(turn) {
   const {room} = turn, project = room.projectSnapshot;
   if (!project) return '로컬 파일을 읽거나 수정하지 말고 터미널 명령도 실행하지 마세요. 필요하면 사용 가능한 웹 검색으로 근거를 확인할 수 있습니다.';
-  if (!roomCanWrite(room)) return `${runCriteria(turn)}\n이 대화방에서는 연결된 폴더를 읽기만 할 수 있습니다. 파일을 고치거나 만들지 말고, 필요한 변경은 코드나 문장으로 제시하세요.`;
+  if (turn.readOnly || !roomCanWrite(room)) return `${runCriteria(turn)}\n이 대화방에서는 연결된 폴더를 읽기만 할 수 있습니다. 파일을 고치거나 만들지 말고, 필요한 변경은 코드나 문장으로 제시하세요.`;
   const registered = ['build','verify'].filter(name=>project[name+'Command']);
   return `${runCriteria(turn)}
 이 대화방에서는 두 AI 모두 작업 폴더의 파일을 직접 고칠 수 있습니다.
@@ -805,7 +847,7 @@ ${registered.length ? `- 사용자가 등록한 명령은 RUN: ${registered.join
 
 function roomPrompt(turn) {
   const {room,message} = turn, self = PROVIDER_NAMES[message.from], peer = self === 'GPT' ? 'Claude' : 'GPT';
-  const remaining = Math.max(0,room.maxTurns - room.turns - 1);
+  const remaining = Math.max(0,(room.batchLimit || room.maxTurns) - room.turns - 1);
   return `당신은 ${self}입니다. 사용자, GPT, Claude 셋이 함께 쓰는 대화방에서 이번 차례의 메시지 하나를 한국어로 작성하세요.
 
 [대화 방식]
@@ -834,6 +876,8 @@ NEXT: USER | 사용자가 확인하거나 정할 내용 한 문장
 - ${peer}의 구현, 검토, 다른 관점이 결과를 실제로 좋게 만들 때만 ${peer}에게 넘기세요. 인사나 단순한 동의를 위해 넘기지 마세요.
 - 충분히 답했거나 사용자의 결정이 필요하면 USER로 끝내세요.
 - 이번 메시지 뒤에 자동으로 이어갈 수 있는 차례: ${remaining}번${remaining ? '' : '. 지금까지의 결론을 정리하세요.'}
+${room.policy?.consensus ? '- 최종 제안에 명확히 합의할 때만 NEXT 바로 위에 AGREE: YES 한 줄을 쓰세요.' : ''}
+${message.summary ? '- 최종 정리 차례입니다. 파일을 바꾸거나 명령을 요청하지 말고 결론, 이견, 남은 일을 정리하고 NEXT: USER로 마치세요.' : ''}
 
 [대화 기록]
 ${roomTranscript(room,message)}`;
@@ -884,9 +928,9 @@ function addRoomUserMessage(room, text, maxTurns) {
   sendRoomState(room);
 }
 
-async function roomTurn(room, provider) {
-  const message = addRoomMessage(room,provider,{status:'running',activity:[]});
-  const project = room.projectSnapshot, write = roomCanWrite(room), memoAt = room.memo?.updatedAt;
+async function roomTurn(room, provider, summary) {
+  const message = addRoomMessage(room,provider,{status:'running',activity:[],summary});
+  const project = room.projectSnapshot, write = !summary && roomCanWrite(room), memoAt = room.memo?.updatedAt;
   const turn = {id:room.id,room,message,mode:project?'project':'question',readOnly:!write,projectSnapshot:project,
     modelSettings:room.modelSettings,modelCalls:room.modelCalls,phase:'room',round:room.turns+1,cancelled:false};
   roomTurns.set(room.id,turn);
@@ -898,11 +942,20 @@ async function roomTurn(room, provider) {
     if (project) turn.criteriaSnapshot = criteriaSnapshot(project);
     if (write) before = captureRoomFiles(room);
     const result = await invoke(turn,provider,roomPrompt(turn),false,write ? {write:true,schema:null,timeoutMs:20*60*1000} : null);
-    const {memo,...reply} = splitRoomReply(safeText(result.text,ROOM_REPLY_LIMIT),provider,write);
+    let answer = safeText(result.text,ROOM_REPLY_LIMIT);
+    if (room.policy?.consensus) {
+      const lines = answer.trimEnd().split('\n');
+      if (lines.at(-2)?.trim() === 'AGREE: YES' && ROOM_NEXT.test(lines.at(-1))) {
+        message.agreed = true;
+        lines.splice(-2,1);
+        answer = lines.join('\n');
+      }
+    }
+    const {memo,...reply} = splitRoomReply(answer,provider,write);
     if (!reply.text) throw new Error(PROVIDER_NAMES[provider]+'의 답변이 비어 있습니다.');
     // A memo the user edited during this turn wins over the AI's older view of it.
     if (memo !== null && memo !== room.memo?.text && room.memo?.updatedAt === memoAt) {
-      room.memo = {text:memo,by:provider,updatedAt:new Date().toISOString()};
+      room.memo = {text:memo,by:provider,updatedAt:memoTime(room)};
       message.memoUpdated = true;
     }
     Object.assign(message,{text:reply.text,next:reply.next,note:reply.note,status:'completed',model:result.actualModel || null});
@@ -1063,14 +1116,49 @@ function roomDiff(room, change) {
 
 const roomTurns = new Map();
 
+function roomPolicy(raw = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Object.assign(new Error('대화 진행 설정을 확인해 주세요.'),{status:400});
+  const options = {first:raw.first ?? 'auto',summary:raw.summary ?? 'off',consensus:raw.consensus === true,repetition:raw.repetition === true};
+  const invalid = () => { throw Object.assign(new Error('대화 진행 설정을 확인해 주세요.'),{status:400}); };
+  if (!['auto','claude','codex'].includes(options.first) || !['off','last','claude','codex'].includes(options.summary)) invalid();
+  for (const key of ['claude','codex','calls','tokens']) {
+    if (raw[key] == null) continue;
+    if (!Number.isSafeInteger(raw[key]) || raw[key]<1 || (['claude','codex'].includes(key) && raw[key]>10)) invalid();
+    options[key] = raw[key];
+  }
+  return options;
+}
+function pauseReason(room,provider) {
+  const policy = room.policy || {};
+  if (policy.calls && room.modelCalls.length >= policy.calls) return '방 누적 호출 한도에 도달했습니다.';
+  if (policy.tokens && room.modelCalls.length) {
+    if (room.modelCalls.some(call=>!Number.isFinite(call.usage?.totalTokens))) return '보고되지 않은 토큰이 있어 한도 확인이 필요합니다.';
+    if (summarizeUsage(room.modelCalls).totalTokens >= policy.tokens) return '방 누적 토큰 한도에 도달했습니다.';
+  }
+  if (room.turns >= room.batchLimit) return '주고받기 한도에 도달했습니다.';
+  if (room.counts[provider] >= (policy[provider] || 10)) return PROVIDER_NAMES[provider]+'의 답변 한도에 도달했습니다.';
+  return null;
+}
+function normalizedReply(text) {
+  return text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
+}
 // Callers check that nothing else is running immediately before this synchronous claim.
 function startRoom(room, queue, command = null) {
   activeRoom = room;
   room.status = 'running';
-  room.turns = 0;
-  if (!command) room.next = queue.shift();
+  room.pausedReason = null;
+  if (!command) {
+    room.turns = 0;
+    // The legacy "one each" option still honours two explicit mentions.
+    room.batchLimit = Math.max(queue.length,room.maxTurns);
+    room.counts = {claude:0,codex:0};
+    room.next = queue.shift();
+  }
+  room.batchLimit ??= room.maxTurns;
+  room.counts ??= {claude:0,codex:0};
   roomWorkflow(room,queue,command).catch(error=>console.error(safeText(error.message))).finally(()=>{
     room.status = 'idle';
+    room.expectedNext = null;
     activeRoom = null;
     saveRoomSafely(room);
     sendRoomState(room);
@@ -1080,15 +1168,15 @@ function startRoom(room, queue, command = null) {
 function nextSpeaker(room, queue, seen) {
   const interjections = room.messages.slice(seen).filter(item=>item.from === 'user');
   if (interjections.length) {
-    room.turns = 0;
     queue.splice(0,queue.length,...roomMentions(interjections.map(item=>item.text).join('\n')));
     return queue.shift() || room.next || firstSpeaker(room,'')[0];
   }
   if (queue.length) return queue.shift();
-  return room.turns >= room.maxTurns ? null : room.next;
+  return room.next;
 }
 async function roomWorkflow(room, queue, command) {
-  let provider = room.next;
+  const policy = room.policy || {}, replies = new Set();
+  let provider = room.next, previousAgreement = null, summary = !!room.pendingSummary;
   if (command) {
     const seen = room.messages.length;
     if (!await roomCommand(room,command)) return;
@@ -1096,10 +1184,16 @@ async function roomWorkflow(room, queue, command) {
   }
   while (provider) {
     room.next = provider;
-    const seen = room.messages.length, message = await roomTurn(room,provider);
-    if (message.status !== 'completed') return;
+    room.pausedReason = pauseReason(room,provider);
+    if (room.pausedReason) return;
+    room.pendingSummary = summary;
+    room.expectedNext = queue[0] || null;
+    room.counts[provider]++;
+    const seen = room.messages.length, message = await roomTurn(room,provider,Boolean(summary));
     room.turns++;
-    room.next = message.next || (message.request ? provider : null);
+    if (message.status !== 'completed') return;
+    room.pendingSummary = false;
+    room.next = summary ? null : message.next || (message.request ? provider : null);
     if (message.request) {
       const interrupted = room.messages.slice(seen).some(item=>item.from === 'user');
       const requested = addRoomCommand(room,provider,message.request);
@@ -1107,7 +1201,29 @@ async function roomWorkflow(room, queue, command) {
       else if (!roomCommandAllowed(room,requested)) { room.next = queue.shift() || room.next; return; }
       else if (!await roomCommand(room,requested)) return;
     }
-    provider = nextSpeaker(room,queue,seen);
+    const interrupted = room.messages.slice(seen).some(item=>item.from === 'user');
+    let next = nextSpeaker(room,queue,seen);
+    if (interrupted || message.request) {
+      replies.clear();
+      previousAgreement = null;
+    } else if (summary) {
+      room.next = null;
+      return;
+    } else {
+      const normalized = normalizedReply(message.text);
+      if (policy.repetition && normalized && replies.has(normalized)) {
+        room.pausedReason = '같은 답변이 반복되어 멈췄습니다.';
+        room.next = next || provider;
+        return;
+      }
+      replies.add(normalized);
+      if (message.agreed && previousAgreement && previousAgreement !== provider) next = null;
+      previousAgreement = message.agreed ? provider : null;
+    }
+    summary = !interrupted && !message.request && policy.summary && policy.summary !== 'off'
+      && !queue.length && room.turns < room.batchLimit && (!next || room.turns === room.batchLimit-1);
+    if (summary) next = policy.summary === 'last' ? provider : policy.summary;
+    room.next = provider = next;
   }
 }
 
@@ -1151,48 +1267,78 @@ function addRoomNotice(room, text) {
 function firstSpeaker(room, text) {
   const mentioned = roomMentions(text);
   if (mentioned.length) return mentioned;
+  if (room.policy?.first && room.policy.first !== 'auto') return [room.policy.first];
   return [room.messages.findLast(message=>PROVIDER_NAMES[message.from])?.from || 'claude'];
 }
 
 async function roomRequest(req, res, url) {
+  if (url.pathname === '/api/rooms/events' && req.method === 'GET') {
+    return subscribeRooms(req,res,null,{rooms:listRooms()});
+  }
+  if (url.pathname === '/api/rooms/search' && req.method === 'GET') {
+    const term = (url.searchParams.get('q') || '').trim().slice(0,120).toLowerCase();
+    const ids = [];
+    if (term) for (const room of rooms.values()) {
+      if (room.title.toLowerCase().includes(term) || room.messages.some(m=>m.text?.toLowerCase().includes(term))) ids.push(room.id);
+    }
+    return json(res,200,{ids});
+  }
   if (url.pathname === '/api/rooms' && req.method === 'POST') {
     const input = await body(req), text = roomText(input.text), maxTurns = roomTurnLimit(input.maxTurns,6);
     const projectSnapshot = input.projectId ? roomProject(input.projectId) : null, access = input.access === 'write' && projectSnapshot ? 'write' : 'read';
+    const policy = roomPolicy(input.policy);
+    if (access === 'write' && 'writeProjectId' in input && input.writeProjectId !== projectSnapshot.id) {
+      return json(res,400,{message:'파일 수정을 허용할 프로젝트를 다시 확인해 주세요.'});
+    }
     checkRoomProject({projectSnapshot,access});
     const modelSettings = await prepareRoom(input.modelSettings);
     const now = new Date().toISOString();
-    const room = {id:crypto.randomUUID(),title:text.replace(/\s+/g,' ').slice(0,60),projectSnapshot,access,modelSettings,maxTurns,turns:0,next:null,status:'idle',createdAt:now,updatedAt:now,messages:[],modelCalls:[]};
+    const room = {id:crypto.randomUUID(),title:text.replace(/\s+/g,' ').slice(0,60),projectSnapshot,access,policy,modelSettings,maxTurns,turns:0,next:null,status:'idle',createdAt:now,updatedAt:now,messages:[],modelCalls:[]};
     fs.mkdirSync(path.join(ROOMS,room.id,'workspace'),{recursive:true});
     rooms.set(room.id,room);
     addRoomUserMessage(room,text);
     startRoom(room,firstSpeaker(room,text));
     return json(res,202,{roomId:room.id});
   }
-  const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})(?:\/(events|messages|stop|continue|settings|memo|command|diff|undo))?$/);
+  const match = url.pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})(?:\/(events|metadata|messages|stop|continue|settings|memo|command|diff|undo))?$/);
   const room = match && rooms.get(match[1]);
   if (!room) return json(res,404,{message:'대화방을 찾지 못했습니다.'});
   const route = req.method+' '+(match[2] || '');
   if (route === 'GET ') return json(res,200,publicRoom(room));
   if (route === 'GET events') {
-    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});
-    const stream = {res,roomId:room.id};
-    roomStreams.add(stream);
-    res.write('data: '+JSON.stringify({type:'snapshot',room:publicRoom(room)})+'\n\n');
-    const tick = setInterval(()=>res.write(': heartbeat\n\n'),15000);
-    req.on('close',()=>{clearInterval(tick);roomStreams.delete(stream);});
-    return;
+    return subscribeRooms(req,res,room.id,{type:'snapshot',room:{...publicRoom(room),...roomPage(room),files:roomFiles(room)}});
+  }
+  if (route === 'GET messages') {
+    const before = Number(url.searchParams.get('before'));
+    if (!Number.isSafeInteger(before) || before < 1 || before > room.messages.length) return json(res,400,{message:'대화 위치를 확인해 주세요.'});
+    return json(res,200,roomPage(room,before));
+  }
+  if (route === 'POST metadata') {
+    const input = await body(req);
+    if (!rooms.has(room.id)) return json(res,404,{message:'삭제된 대화입니다.'});
+    if ('title' in input) {
+      const title = typeof input.title === 'string' && safeText(input.title).trim();
+      if (!title || title.length > 100) return json(res,400,{message:'제목은 1~100자로 입력해 주세요.'});
+      room.title = title;
+    }
+    for (const key of ['pinned','archived']) if (typeof input[key] === 'boolean') room[key] = input[key];
+    saveRoom(room);
+    sendRoomState(room);
+    return json(res,200,roomSummary(room));
   }
   if (route === 'POST messages') {
     const input = await body(req), text = roomText(input.text), maxTurns = roomTurnLimit(input.maxTurns,room.maxTurns);
     if (room.status === 'stopping') return json(res,409,{message:'답변을 중단하고 있습니다. 잠시 뒤 다시 보내 주세요.'});
-    if (room.status === 'running') { addRoomUserMessage(room,text,maxTurns); return json(res,202,{roomId:room.id}); }
+    if (room.status === 'running') { addRoomUserMessage(room,text); return json(res,202,{roomId:room.id}); }
     checkRoomProject(room);
     const settings = await prepareRoom(input.modelSettings);
     if (!rooms.has(room.id)) return json(res,404,{message:'대화방을 찾지 못했습니다.'});
+    room.policy = roomPolicy(input.policy ?? room.policy);
     room.modelSettings = settings;
     const speakers = firstSpeaker(room,text);
     skipPendingCommand(room);
     addRoomUserMessage(room,text,maxTurns);
+    room.pendingSummary = false;
     startRoom(room,speakers);
     return json(res,202,{roomId:room.id});
   }
@@ -1201,7 +1347,7 @@ async function roomRequest(req, res, url) {
     checkRoomProject(room);
     const settings = await prepareRoom(input.modelSettings);
     if (!rooms.has(room.id) || !room.next) return json(res,409,{message:'이어갈 차례가 없습니다. 메시지를 보내 주세요.'});
-    Object.assign(room,{modelSettings:settings,maxTurns});
+    Object.assign(room,{policy:roomPolicy(input.policy ?? room.policy),modelSettings:settings,maxTurns});
     skipPendingCommand(room);
     startRoom(room,[room.next]);
     return json(res,202,{roomId:room.id});
@@ -1221,7 +1367,7 @@ async function roomRequest(req, res, url) {
     if (room.status !== 'idle') return json(res,409,{message:'답변이 끝난 뒤 설정을 바꿔 주세요.'});
     if (input.projectId && room.projectSnapshot) return json(res,409,{message:'이미 프로젝트가 연결된 대화입니다.'});
     if (!['read','write'].includes(input.access)) return json(res,400,{message:'파일 권한을 확인해 주세요.'});
-    const changed = {access:input.access,projectSnapshot:input.projectId ? roomProject(input.projectId) : room.projectSnapshot};
+    const changed = {access:input.projectId ? 'read' : input.access,projectSnapshot:input.projectId ? roomProject(input.projectId) : room.projectSnapshot};
     if (changed.access === 'write' && !changed.projectSnapshot) return json(res,400,{message:'파일을 수정하려면 프로젝트를 연결해 주세요.'});
     checkRoomProject(changed);
     Object.assign(room,changed);
@@ -1233,7 +1379,10 @@ async function roomRequest(req, res, url) {
   if (route === 'POST memo') {
     const input = await body(req), text = String(input.text ?? '').trim();
     if (text.length > ROOM_MEMO_LIMIT) return json(res,400,{message:'메모는 6,000자 이하로 적어 주세요.'});
-    room.memo = {text:safeText(text),by:'user',updatedAt:new Date().toISOString()};
+    if ('base' in input && input.base !== (room.memo?.updatedAt || null)) {
+      return json(res,409,{message:'메모가 변경됐습니다. 최신 메모와 비교해 주세요.',memo:room.memo});
+    }
+    room.memo = {text:safeText(text),by:'user',updatedAt:memoTime(room)};
     saveRoom(room);
     sendRoomState(room);
     return json(res,200,{memo:room.memo});
@@ -1280,6 +1429,8 @@ async function roomRequest(req, res, url) {
     if (room.status !== 'idle') return json(res,409,{message:'진행 중인 대화를 중단한 뒤 삭제해 주세요.'});
     fs.rmSync(path.join(ROOMS,room.id),{recursive:true,force:true});
     rooms.delete(room.id);
+    sendRoomList({deleted:room.id});
+    for (const stream of roomStreams) if (stream.roomId === room.id) stream.res.end();
     return json(res,200,{message:'대화방을 삭제했습니다.'});
   }
   return json(res,404,{message:'지원하지 않는 요청입니다.'});
@@ -1411,7 +1562,7 @@ const server=http.createServer(async(req,res)=>{
   try {
     if(!allowedRequest(req))return json(res,403,{message:'이 PC의 중계 화면에서만 사용할 수 있습니다.'});
     const url=new URL(req.url,'http://'+req.headers.host);
-    if(req.method==='GET'&&url.pathname==='/api/status')return json(res,200,{application:'ai-collaboration-gpt',bridgeRoot:ROOT,runsRoot:RUNS,project:projects.selected(),projects:projects.get().projects,selectedProjectId:projects.get().selectedProjectId,tools:toolInfo,rooms:listRooms(),roomBusy:!!activeRoom,activeRun:publicRun(active),history:listHistory(),loginPending:!!loginProcess||externalLoginPending(),testMode:TEST,appVersion,updating:isUpdating()});
+    if(req.method==='GET'&&url.pathname==='/api/status')return json(res,200,{application:'ai-collaboration-gpt',bridgeRoot:ROOT,runsRoot:RUNS,project:projects.selected(),projects:projects.get().projects,selectedProjectId:projects.get().selectedProjectId,tools:toolInfo,rooms:url.searchParams.has('compact') ? undefined : listRooms(),roomBusy:!!activeRoom,activeRun:publicRun(active),history:listHistory(),loginPending:!!loginProcess||externalLoginPending(),testMode:TEST,appVersion,updating:isUpdating()});
     if(req.method==='GET'&&url.pathname==='/api/update')return json(res,200,updateStatus(await getUpdateConfig()));
     if(req.method==='POST'&&url.pathname==='/api/update/check'){await body(req);return json(res,200,await checkForUpdate());}
     if(req.method==='POST'&&url.pathname==='/api/update/apply'){await body(req);return applyAppUpdate(res);}

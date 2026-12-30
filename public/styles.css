@@ -664,3 +664,31 @@ body[data-view="work"] :is(#new-room, .room-list-card) { display: none; }
   .room-panel { position: absolute; inset: 44px 0 0 auto; z-index: 16; width: min(320px, 100%); border-top: 1px solid var(--line); box-shadow: 0 7px 30px #0000001c; }
 }
 @media (max-width: 600px) { .room-message[data-from="system"] { padding-left: 0; } }
+.room-row { display: flex; align-items: center; min-width: 0; }
+.room-row .history-item { flex: 1; }
+.room-row .room-more { background: transparent; font-size: 17px; padding: 5px; color: var(--muted); }
+.room-row .room-more:hover { color: var(--ink); background: var(--hover); }
+.room-archive { margin: 9px 10px; font-size: 12px; }
+.room-dialog { width: min(390px, 94vw); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+.room-dialog::backdrop { background: #11182750; }
+.room-dialog form { display: grid; gap: 14px; font-size: 13px; }
+.room-dialog h2 { margin: 0 0 6px; font-size: 17px; }
+.room-dialog label, .room-dialog footer { display: flex; gap: 10px; align-items: center; }
+.room-dialog footer { justify-content: flex-end; }
+.room-dialog :is(input:not([type=checkbox]),select) { min-width: 0; padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-left: auto; }
+.room-dialog input[type=number] { width: 96px; }
+#room-name { flex: 1; }
+#room-usage p, #memo-conflict pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.6; }
+#memo-conflict { border-left: 2px solid #bb710c; padding: 9px; margin-block: 10px; }
+#memo-state { font-size: 12px; color: var(--muted); }
+#room-earlier { display: block; margin: 10px auto; }
+#room-scroll { overflow-anchor: none; }
+#room-permission { margin: 5px auto; font-size: 12px; overflow-wrap: anywhere; }
+#room-permission.writable { color: #a24919; font-weight: 600; }
+.room-surface .composer-toolbar, .room-memo-actions { flex-wrap: wrap; }
+.room-status { flex-wrap: wrap; }
+#room-options { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .room-panel { width: min(320px, 93%); }
+  .room-surface .composer-toolbar { gap: 5px; }
+}

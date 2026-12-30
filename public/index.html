@@ -32,7 +32,11 @@
       <button id="new-room" class="sidebar-new" type="button"><svg aria-hidden="true"><use href="#i-pen"></use></svg><span>새 대화</span></button>
       <button id="new-question" class="sidebar-new" type="button"><svg aria-hidden="true" ><use href="#i-pen"></use></svg><span>새 질문</span></button>
       <div class="sidebar-scroll">
-        <section class="room-list-card" aria-labelledby="room-list-title"><div class="section-heading"><h2 id="room-list-title">대화방</h2><span id="room-count" class="count">0</span></div><div id="room-list" class="history-list"></div></section>
+        <section class="room-list-card" aria-labelledby="room-list-title"><div class="section-heading"><h2 id="room-list-title">대화방</h2><span id="room-count" class="count">0</span></div>
+          <input type="search" id="room-search" class="history-project" placeholder="제목 또는 내용 검색" aria-label="대화 검색" maxlength="120">
+          <select id="room-filter" class="history-project" aria-label="프로젝트별 대화"><option value="">모든 프로젝트</option></select>
+          <label class="room-check room-archive"><input type="checkbox" id="room-archive">보관한 대화</label>
+          <div id="room-list" class="history-list"></div></section>
         <section class="sidebar-projects" aria-labelledby="sidebar-project-title"><div class="section-heading"><h2 id="sidebar-project-title">프로젝트</h2><button id="sidebar-new-project" class="icon-button small" type="button" aria-label="새 프로젝트 등록"><svg aria-hidden="true" ><use href="#i-plus"></use></svg></button></div><div id="sidebar-project-list" class="sidebar-project-list"><p class="muted empty-history">프로젝트를 불러오는 중입니다.</p></div></section>
         <section class="history-card" aria-labelledby="history-title"><div class="section-heading"><h2 id="history-title">질문 기록</h2><span id="history-count" class="count">0</span></div><label class="sr-only" for="history-project">기록 프로젝트 필터</label><select id="history-project" class="history-project" hidden><option value="current">선택한 프로젝트</option><option value="all">모든 프로젝트</option></select><div id="history-list" class="history-list"><p class="muted empty-history">아직 실행한 질문이 없습니다.</p></div></section>
       </div>
@@ -73,7 +77,9 @@
           <section id="room-empty" class="conversation-empty room-empty"><h1>셋이 함께 이야기해요</h1><p>주제를 적으면 Claude와 GPT가 서로 넘겨받으며 이어갑니다.</p>
             <label id="room-project-field" class="room-project-field"><span>참고할 프로젝트</span><select id="room-project"><option value="">연결 안 함</option></select></label>
             <label id="room-project-write" class="room-check" hidden><input id="room-new-access" type="checkbox"><span>두 AI가 이 폴더의 파일을 수정할 수 있음</span></label>
+            <p id="room-permission" role="status" hidden></p>
           </section>
+          <button id="room-earlier" class="button button-quiet button-small" type="button" hidden>이전 메시지 보기</button>
           <div id="room-messages" class="room-messages" role="log" aria-label="대화 내용"></div>
         </div>
         <section class="request-card" aria-label="메시지 입력">
@@ -84,6 +90,7 @@
               <div class="room-mentions" role="group" aria-label="답할 AI 지정"><button type="button" data-mention="@Claude">@Claude</button><button type="button" data-mention="@GPT">@GPT</button></div>
               <div id="room-models"></div>
               <label class="room-turns"><span>주고받기</span><select id="room-turns"><option value="1">한 번씩 확인</option><option value="4">최대 4번</option><option value="6" selected>최대 6번</option><option value="10">최대 10번</option></select></label>
+              <button id="room-options" class="icon-button small" type="button" title="대화 진행 설정" aria-label="대화 진행 설정"><svg aria-hidden="true"><use href="#i-options"></use></svg></button>
               <div class="action-row"><button id="room-stop" class="button button-stop icon-button" type="button" aria-label="답변 중단" hidden><svg aria-hidden="true"><use href="#i-stop"></use></svg></button><button id="room-send" class="button button-primary send-button" type="submit" aria-label="보내기" disabled><svg aria-hidden="true"><use href="#i-arrow"></use></svg></button></div>
             </div>
           </div><p id="room-hint" class="start-hint" aria-live="polite"></p><div id="room-error" class="inline-error" role="alert" hidden></div></form>
@@ -92,7 +99,12 @@
        <aside id="room-panel" class="room-panel" aria-label="공유 메모와 변경" hidden>
         <section aria-labelledby="room-memo-title"><div class="section-heading"><h2 id="room-memo-title">공유 메모</h2><button id="room-memo-edit" class="button button-quiet button-small" type="button">고치기</button></div>
           <div id="room-memo" class="final-answer room-memo"></div>
-          <form id="room-memo-form" hidden><label class="sr-only" for="room-memo-input">공유 메모</label><textarea id="room-memo-input" rows="12" maxlength="6000"></textarea><div class="room-memo-actions"><button id="room-memo-cancel" class="button button-secondary button-small" type="button">취소</button><button class="button button-primary button-small" type="submit">저장</button></div></form>
+          <form id="room-memo-form" hidden><label class="sr-only" for="room-memo-input">공유 메모</label><textarea id="room-memo-input" rows="12" maxlength="6000"></textarea>
+            <p id="memo-state" role="status"></p>
+            <div id="memo-conflict" hidden><strong>서버의 최신 메모</strong><pre></pre>
+              <button type="button" id="memo-reload" class="button button-secondary button-small">최신 메모 사용</button>
+            </div>
+            <div class="room-memo-actions"><button id="room-memo-cancel" class="button button-secondary button-small" type="button">취소</button><button id="memo-save" class="button button-primary button-small" type="submit">저장</button></div></form>
         </section>
         <section aria-labelledby="room-folder-title"><h2 id="room-folder-title">프로젝트 폴더</h2>
           <p id="room-folder" class="room-folder"></p>
@@ -100,9 +112,32 @@
           <label id="room-access-field" class="room-check"><input id="room-access" type="checkbox"><span>두 AI가 파일을 수정할 수 있음</span></label>
         </section>
         <section aria-labelledby="room-files-title"><div class="section-heading"><h2 id="room-files-title">바뀐 파일</h2><span id="room-files-count" class="count">0</span></div><ul id="room-files" class="room-files"></ul></section>
+        <section><h2>대화방 누적 사용량</h2><div id="room-usage"></div></section>
         <button id="room-delete" class="button button-danger-quiet button-small" type="button">대화 삭제</button>
        </aside>
       </div>
+      <dialog id="room-manage" class="room-dialog" aria-labelledby="manage-heading">
+        <form id="room-name-form"><h2 id="manage-heading">대화 관리</h2>
+          <label>제목<input id="room-name" required maxlength="100"></label>
+          <div><button type="button" class="button button-secondary" id="room-pin"></button>
+            <button type="button" class="button button-secondary" id="room-store"></button></div>
+          <footer><button type="button" class="button button-quiet" data-close>취소</button><button class="button button-primary">제목 저장</button></footer>
+        </form>
+      </dialog>
+      <dialog id="room-policy" class="room-dialog" aria-labelledby="policy-heading">
+        <form id="room-policy-form"><h2 id="policy-heading">대화 진행 설정</h2>
+          <label>첫 답변<select name="first"><option value="auto">자동</option><option value="claude">Claude</option><option value="codex">GPT</option></select></label>
+          <label>최종 정리 (횟수에 포함)<select name="summary"><option value="off">사용 안 함</option><option value="last">마지막 답변자</option><option value="claude">Claude</option><option value="codex">GPT</option></select></label>
+          <label>GPT 답변 한도<input name="codex" type="number" min="1" max="10" placeholder="10"></label>
+          <label>Claude 답변 한도<input name="claude" type="number" min="1" max="10" placeholder="10"></label>
+          <label>방 누적 호출 한도<input name="calls" type="number" min="1" placeholder="제한 없음"></label>
+          <label>방 누적 토큰 한도<input name="tokens" type="number" min="1" placeholder="제한 없음"></label>
+          <label><input name="consensus" type="checkbox">두 AI가 명시적으로 합의하면 종료</label>
+          <label><input name="repetition" type="checkbox">같은 답변이 반복되면 일시 중지</label>
+          <p class="muted">다음 전송부터 적용됩니다. 누적 한도는 호출 전에 확인하며, 토큰이 미보고되면 토큰 한도가 설정된 방은 일시 중지됩니다.</p>
+          <footer><button type="button" class="button button-quiet" data-close>취소</button><button class="button button-primary">적용</button></footer>
+        </form>
+      </dialog>
       <div id="workspace-surface" class="workspace-surface" role="tabpanel" aria-labelledby="mode-question">
         <div class="workspace-scroll" id="conversation-scroll">
           <div class="workspace-content">

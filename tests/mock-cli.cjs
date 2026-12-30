@@ -17,7 +17,7 @@ else {
   const self = provider === 'codex' ? 'GPT' : 'Claude', peer = self === 'GPT' ? 'CLAUDE' : 'GPT';
   const turn = history.filter(item=>['GPT','Claude'].includes(item.from)).length + 1;
   const ending = request.includes('끝') ? 'NEXT: USER | 확인해 주세요' : `NEXT: ${peer} | ${turn}번 내용을 검토해줘`;
-  const body = `**${self}**의 ${turn}번째 의견입니다.\n\n- 요청: ${request}`;
+  const body = request.includes('반복테스트') ? '같은 제안입니다.' : `**${self}**의 ${turn}번째 의견입니다.\n\n- 요청: ${request}`;
   if (request.includes('실패')) { process.stderr.write('모의 오류'); process.exit(1); }
   if (request.includes('수정')) {
     fs.appendFileSync('app.txt',self+'\n');
@@ -28,7 +28,7 @@ else {
   const closing = [request.includes('메모') ? `<memo>\n## 결정\n- ${self}가 정리\n</memo>` : '',request.includes('명령') && !answered ? 'RUN: '+command : '',ending].filter(Boolean).join('\n');
   if (provider === 'claude') print({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:body.slice(0,18)}}});
   setTimeout(()=>{
-    const text = body+'\n\n'+closing;
+    const text = body+'\n\n'+(request.includes('합의테스트') ? 'AGREE: YES\n' : '')+closing;
     if (provider === 'claude') {
       print({type:'assistant',message:{model:'claude-mock-1',content:[{type:'text',text}]}});
       print({type:'result',subtype:'success',result:text,usage:{input_tokens:10,output_tokens:5}});

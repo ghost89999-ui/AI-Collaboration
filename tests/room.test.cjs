@@ -236,6 +236,82 @@ test('invalid requests are rejected and rooms can be deleted', async()=>{
   assert.ok(!fs.existsSync(path.join(temp,'rooms',id)));
 });
 
+test('room permissions are scoped to the selected project',async()=>{
+  const {projectId} = await createProject({});
+  assert.equal((await call('/api/rooms',{text:'끝',projectId,access:'write',writeProjectId:'other'})).status,400);
+  const id = await create('끝');
+  await until(id,idle);
+  const link = await call('/api/rooms/'+id+'/settings',{projectId,access:'write'});
+  assert.equal(link.data.canWrite,false);
+});
+
+test('rejects stale memo revisions and supports explicit conflict resolution',async()=>{
+  const id = await create('메모 끝');
+  const room = await until(id,idle), route = '/api/rooms/'+id+'/memo';
+  const stale = await call(route,{base:null,text:'draft'});
+  assert.equal(stale.status,409);
+  assert.deepEqual(stale.data.memo,room.memo);
+  const saved = await call(route,{base:room.memo.updatedAt,text:'chosen'});
+  assert.equal(saved.data.memo.text,'chosen');
+  assert.equal((await call(route,{base:room.memo.updatedAt,text:'late'})).status,409);
+});
+
+test('metadata, full-text search and compact status are separate from message pages',async()=>{
+  const id = await create('find-body-123 끝');
+  const room = await until(id,idle), route = '/api/rooms/'+id;
+  assert.equal((await call(route+'/metadata',{title:'  '})).status,400);
+  const result = await call(route+'/metadata',{title:'renamed',pinned:true,archived:true});
+  assert.equal(result.data.title,'renamed');
+  assert.ok(result.data.pinned && result.data.archived);
+  assert.deepEqual((await call('/api/rooms/search?q=FIND-body-123')).data.ids,[id]);
+  assert.equal((await call('/api/status?compact=1')).data.rooms,undefined);
+  assert.equal((await call(route+'/messages?before=3')).status,400);
+  assert.deepEqual((await call(route+'/messages?before=1')).data,{offset:0,messages:room.messages.slice(0,1)});
+});
+
+test('a running batch cannot be extended by interjections',async()=>{
+  const id = await create('느리게',{maxTurns:1});
+  await until(id,data=>data.messages[1]?.status === 'running');
+  await call('/api/rooms/'+id+'/messages',{text:'@GPT 계속',maxTurns:20});
+  const room = await until(id,idle);
+  assert.equal(room.turns,1);
+  assert.equal(room.next,'codex');
+  assert.equal(room.maxTurns,1);
+});
+
+test('first speaker, provider caps and cumulative budgets apply before the next call',async()=>{
+  for (const policy of [{codex:11},{tokens:-1},{first:'unknown'}]) {
+    assert.equal((await call('/api/rooms',{text:'invalid',policy})).status,400);
+  }
+  const id = await create('검토',{maxTurns:20,policy:{first:'codex',codex:1}});
+  const room = await until(id,idle);
+  assert.deepEqual(speakers(room),['user','codex','claude']);
+  assert.match(room.pausedReason,/GPT/);
+  assert.equal(room.usage.byProvider.codex.totalTokens,15);
+  assert.ok(Number.isFinite(room.usage.byProvider.claude.meanMs));
+  for (const [policy,reason] of [[{calls:2},/호출/],[{tokens:30},/토큰/]]) {
+    await call('/api/rooms/'+id+'/continue',{policy});
+    const stopped = await until(id,idle);
+    assert.match(stopped.pausedReason,reason);
+    assert.equal(stopped.usage.callCount,2);
+  }
+});
+
+test('explicit consensus, repeated replies and a counted final summary',async()=>{
+  const agreed = await until(await create('합의테스트',{policy:{consensus:true}}),idle);
+  assert.equal(agreed.turns,2);
+  assert.equal(agreed.next,null);
+  assert.ok(agreed.messages.slice(1).every(m=>m.agreed && !m.text.includes('AGREE:')));
+  const repeated = await until(await create('반복테스트',{policy:{repetition:true}}),idle);
+  assert.match(repeated.pausedReason,/반복/);
+  assert.equal(repeated.turns,2);
+  const summary = await until(await create('검토',{maxTurns:2,policy:{summary:'claude'}}),idle);
+  assert.equal(summary.usage.callCount,2);
+  assert.equal(summary.messages.at(-1).from,'claude');
+  assert.equal(summary.messages.at(-1).summary,true);
+  assert.equal(summary.next,null);
+});
+
 test('the existing question workflow still works', async()=>{
   const {status,data} = await call('/api/run',{mode:'question',task:'질문'});
   assert.equal(status,202);
