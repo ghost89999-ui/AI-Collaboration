@@ -12,11 +12,12 @@ const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(),'ai-room-projects-'));
 const log = path.join(temp,'calls.jsonl');
 const config = path.join(temp,'cli.json');
 const mock = path.join(__dirname,'mock-cli.cjs');
+const codexThreads = path.join(temp,'codex-threads.json');
 let server, base;
 
 async function start() {
   server = spawn(process.execPath,[path.join(root,'server.cjs')],{stdio:['ignore','pipe','inherit'],env:{...process.env,
-    AI_BRIDGE_TEST_CLI_CONFIG:config,AI_BRIDGE_TEST_RUNTIME_DIR:temp,AI_BRIDGE_PORT:'0',MOCK_LOG:log}});
+    AI_BRIDGE_TEST_CLI_CONFIG:config,AI_BRIDGE_TEST_RUNTIME_DIR:temp,AI_BRIDGE_PORT:'0',MOCK_LOG:log,MOCK_CODEX_THREADS:codexThreads}});
   base = await new Promise((resolve,reject)=>{
     server.stdout.on('data',data=>{ const match = String(data).match(/AI_BRIDGE_URL=(\S+)/); if (match) resolve(match[1]); });
     server.once('exit',code=>reject(new Error('server exited '+code)));
@@ -439,6 +440,142 @@ test('cloning rejects unsafe addresses and never overwrites a folder', async()=>
   const plain = await createProject({});
   assert.equal((await call('/api/rooms',{text:'x',projectId:plain.projectId,access:'write',git:true})).status,400);
   assert.equal((await call('/api/rooms',{text:'x',projectId:repo.projectId,access:'read',git:true})).status,400);
+});
+
+// Writes a Claude Code session the way the CLI stores it: one JSON row per line, linked by parentUuid.
+function claudeSession(id, cwd, rows) {
+  const dir = path.join(temp,'claude-config','projects',path.basename(cwd));
+  fs.mkdirSync(dir,{recursive:true});
+  const file = path.join(dir,id+'.jsonl');
+  let parentUuid = null;
+  fs.writeFileSync(file,rows.map(row=>{
+    if (typeof row === 'string') return row;
+    if (['mode','ai-title','custom-title','summary'].includes(row.type)) return JSON.stringify(row);
+    const full = {parentUuid,isSidechain:false,cwd,sessionId:id,timestamp:'2026-12-01T00:00:00.000Z',uuid:'row-'+Math.random(),...row};
+    if (!full.isSidechain) parentUuid = full.uuid;
+    return JSON.stringify(full);
+  }).join('\n'));
+  return file;
+}
+const typed = (content, extra) => ({type:'user',origin:{kind:'human'},message:{role:'user',content},...extra});
+const said = (content, extra) => ({type:'assistant',message:{role:'assistant',model:'claude-mock-1',content:typeof content === 'string' ? [{type:'text',text:content}] : content},...extra});
+const sessionList = async() => (await call('/api/sessions')).data;
+
+test('an earlier Claude Code conversation continues in a room', async()=>{
+  const dir = path.join(projectsDir,'session-app'), id = '11111111-1111-4111-8111-111111111111';
+  fs.mkdirSync(dir);
+  const edit = (tool, name) => said([{type:'tool_use',id:tool,name:'Edit',input:{file_path:path.join(dir,name)}}]);
+  const result = (tool, error) => ({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:tool,content:'비밀 출력',is_error:error}]}});
+  const file = claudeSession(id,dir,[
+    {type:'mode',mode:'normal'},
+    {type:'summary',summary:'다른 대화의 제목',leafUuid:'elsewhere'},
+    typed('로그인 화면을 고쳐줘\n<system-reminder>숨은 지시</system-reminder>'),
+    {type:'user',isMeta:true,message:{role:'user',content:'숨은 본문'}},
+    said([{type:'thinking',thinking:'속생각'}]),
+    said('구조를 봤습니다. 키는 sk-ant-'+'a'.repeat(30),{uuid:'fork'}),
+    said('곁가지 에이전트의 말',{isSidechain:true}),
+    typed('버린 질문'), said('버린 답'),
+    typed([{type:'text',text:'이 화면이야'},{type:'image',source:{}}],{parentUuid:'fork'}),
+    edit('tool-1','login.js'), result('tool-1',false), edit('tool-2','failed.js'), result('tool-2',true),
+    {type:'attachment',attachment:{type:'queued_command',prompt:'파란색으로 해줘',commandMode:'prompt',origin:{kind:'human'}}},
+    {type:'attachment',attachment:{type:'queued_command',prompt:'작업 알림',commandMode:'task-notification',origin:{kind:'task-notification'}}},
+    said('파란색으로 바꿨습니다.',{uuid:'before-compact'}),
+    {type:'system',subtype:'compact_boundary',parentUuid:null,logicalParentUuid:'before-compact'},
+    typed('요약본',{isCompactSummary:true}),
+    typed('<command-name>/model</command-name>\n<command-args></command-args>'),
+    typed('<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>로그인</command-args>'),
+    said('검토했습니다.'),
+    said('사용 한도에 도달했습니다.',{isApiErrorMessage:true}),
+    {type:'ai-title',aiTitle:'로그인 화면 개선'},
+    '{"type":"assistant","mess',
+  ]);
+  const original = fs.readFileSync(file,'utf8'), before = calls().length;
+  // Codex has no fixture yet, so it cannot answer. That must not hide the Claude conversations.
+  const {sessions,warnings} = await sessionList();
+  assert.equal(warnings.length,1);
+  assert.match(warnings[0],/Codex/);
+  const {updatedAt,...listed} = sessions.find(item=>item.id === id);
+  assert.deepEqual(listed,{tool:'claude',id,title:'로그인 화면 개선',cwd:dir,folder:fs.realpathSync(dir),roomId:null});
+
+  const {status,data} = await call('/api/sessions/import',{tool:'claude',id,link:true});
+  assert.equal(status,201,JSON.stringify(data));
+  let room = (await call('/api/rooms/'+data.roomId)).data;
+  assert.deepEqual(room.messages.map(message=>[message.from,message.text]).slice(0,-1),[
+    ['user','로그인 화면을 고쳐줘'],
+    ['claude','구조를 봤습니다. 키는 [키 숨김]'],
+    ['user','이 화면이야\n[첨부 1개는 가져오지 않음]'],
+    ['user','파란색으로 해줘'],
+    ['claude','파란색으로 바꿨습니다.'],
+    ['user','/review 로그인'],
+    ['claude','검토했습니다.'],
+  ]);
+  assert.match(room.messages.at(-1).text,/Claude Code에서 가져온 대화입니다\. 메시지 7개\.[\s\S]*고친 파일: login\.js$/);
+  assert.equal(room.messages[0].createdAt,'2026-12-01T00:00:00.000Z');
+  assert.deepEqual([room.title,room.status,room.importedFrom,room.workDir,room.canWrite],['로그인 화면 개선','idle','Claude Code',fs.realpathSync(dir),false]);
+  assert.equal(calls().length,before);
+
+  assert.equal((await call(`/api/rooms/${room.id}/messages`,{text:'@GPT 이어서 끝'})).status,202);
+  room = await until(room.id,data=>idle(data) && data.messages.length === 10);
+  assert.equal(speakers(room).at(-1),'codex');
+  const {prompt,cwd} = calls().at(-1);
+  assert.equal(fs.realpathSync(cwd),fs.realpathSync(dir));
+  assert.match(prompt,/파란색으로 바꿨습니다/);
+  assert.match(prompt,/명령의 결과와 읽은 파일 내용은 들어 있지 않으므로/);
+  assert.doesNotMatch(prompt,/버린|속생각|숨은|비밀 출력|곁가지|요약본|작업 알림|사용 한도/);
+  assert.equal(fs.readFileSync(file,'utf8'),original);
+  assert.equal((await sessionList()).sessions.find(item=>item.id === id).roomId,room.id);
+});
+
+test('an earlier Codex conversation continues in a room', async()=>{
+  const dir = path.join(projectsDir,'codex-app');
+  fs.mkdirSync(dir);
+  const ask = text => ({type:'userMessage',content:[{type:'text',text}]}), reply = (text, phase) => ({type:'agentMessage',text,phase});
+  const thread = {cwd:dir,createdAt:1796083200,updatedAt:1796083300,turns:[
+    {startedAt:1796083200,items:[ask('# Context from my IDE setup:\n\n## Open tabs:\n- a.js\n\n## My request for Codex:\n계산기를 만들어줘'),reply('파일을 살펴보겠습니다.','commentary'),
+      {type:'commandExecution',aggregatedOutput:'비밀 출력'},{type:'fileChange',status:'completed',changes:[{path:path.join(dir,'calc.js')}]},{type:'fileChange',status:'failed',changes:[{path:'no.js'}]},reply('만들었습니다.','final_answer')]},
+    {startedAt:1796083250,items:[ask('테스트도 해줘'),reply('확인하고 있습니다.','commentary')]},
+  ]};
+  fs.writeFileSync(codexThreads,JSON.stringify([
+    {...thread,id:'codex-new',name:'계산기',preview:''},
+    {...thread,id:'codex-old',name:null,preview:'## My request for Codex:\n계산기를 만들어줘',old:true},
+  ]));
+  const {sessions,warnings} = await sessionList();
+  assert.deepEqual(warnings,[]);
+  assert.deepEqual(sessions.filter(item=>item.tool === 'codex').map(item=>[item.id,item.title,item.folder,item.updatedAt]),[
+    ['codex-new','계산기',fs.realpathSync(dir),'2026-12-01T00:01:40.000Z'],['codex-old','계산기를 만들어줘',fs.realpathSync(dir),'2026-12-01T00:01:40.000Z']]);
+  for (const id of ['codex-new','codex-old']) {
+    const {status,data} = await call('/api/sessions/import',{tool:'codex',id,link:true,access:'write'});
+    assert.equal(status,201,JSON.stringify(data));
+    const room = (await call('/api/rooms/'+data.roomId)).data;
+    assert.deepEqual(room.messages.map(message=>message.text).slice(0,-1),['계산기를 만들어줘','만들었습니다.','테스트도 해줘','확인하고 있습니다.']);
+    assert.match(room.messages.at(-1).text,/고친 파일: calc\.js$/);
+    assert.deepEqual([room.importedFrom,room.canWrite],['Codex',true]);
+  }
+  // The folder is registered once, and Codex answers first because it was already in the conversation.
+  assert.equal((await call('/api/projects')).data.projects.filter(project=>project.workDir === fs.realpathSync(dir)).length,1);
+  const {roomId} = (await sessionList()).sessions.find(item=>item.id === 'codex-new');
+  await call(`/api/rooms/${roomId}/messages`,{text:'이어서 끝'});
+  assert.equal(speakers(await until(roomId,data=>idle(data) && data.messages.length === 7)).at(-1),'codex');
+});
+
+test('importing refuses bad ids, unsafe folders and a busy app', async()=>{
+  const own = '22222222-2222-4222-8222-222222222222', home = '33333333-3333-4333-8333-333333333333', empty = '44444444-4444-4444-8444-444444444444';
+  claudeSession(own,root,[typed('앱 폴더에서 나눈 대화'),said('답')]);
+  claudeSession(home,os.homedir(),[typed('홈 폴더에서 나눈 대화'),said('답')]);
+  claudeSession(empty,projectsDir,[typed('숨은 본문',{isMeta:true})]);
+  const {sessions} = await sessionList();
+  assert.deepEqual([own,home].map(id=>sessions.find(item=>item.id === id).folder),[null,null]);
+  assert.equal(sessions.some(item=>item.id === empty),false);
+  const importing = async body => (await call('/api/sessions/import',{tool:'claude',...body})).status;
+  assert.equal(await importing({id:'../../secret'}),400);
+  assert.equal(await importing({id:own,tool:'constructor'}),400);
+  assert.equal(await importing({id:'55555555-5555-4555-8555-555555555555'}),404);
+  assert.equal(await importing({id:own,link:true}),409);
+  assert.equal(await importing({id:empty}),409);
+  assert.equal(await importing({id:own}),201);
+  const busy = await create('느리게 끝');
+  assert.equal(await importing({id:home}),409);
+  await until(busy,idle);
 });
 
 test('the existing question workflow still works', async()=>{

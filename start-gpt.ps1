@@ -34,7 +34,7 @@ $nodePath = if ($nodeCommand) { $nodeCommand.Source } else { Join-Path $env:USER
 if (-not (Test-Path -LiteralPath $nodePath)) { throw 'Node.js를 찾지 못했습니다. Node.js LTS를 설치한 뒤 환경확인-gpt.cmd를 실행해 주세요.' }
 if (Test-Path -LiteralPath $updateTransaction) {
     & $nodePath (Join-Path $bridgeRoot 'update-worker.cjs') '--recover'
-    if ($LASTEXITCODE -ne 0) { throw '업데이트가 진행 중이거나 복구가 필요합니다. 잠시 뒤 협업툴 시작 파일을 다시 실행해 주세요.' }
+    if ($LASTEXITCODE -ne 0) { throw '업데이트가 진행 중이거나 복구가 필요합니다. 잠시 뒤 조박사 시작 파일을 다시 실행해 주세요.' }
     $existingUrl = Get-ExistingBridgeUrl
     if ($existingUrl) {
         if (-not $NoOpen) { Start-Process $existingUrl }
@@ -62,7 +62,7 @@ try {
 for ($attempt = 0; $attempt -lt 40; $attempt++) {
     Start-Sleep -Milliseconds 250
     $process.Refresh()
-    if ($process.HasExited) { throw ('협업툴을 시작하지 못했습니다. 로그: ' + $stderrPath) }
+    if ($process.HasExited) { throw ('조박사를 시작하지 못했습니다. 로그: ' + $stderrPath) }
     if (-not (Test-Path -LiteralPath $serverInfoPath)) { continue }
     try {
         $info = Get-Content -LiteralPath $serverInfoPath -Raw -Encoding UTF8 | ConvertFrom-Json

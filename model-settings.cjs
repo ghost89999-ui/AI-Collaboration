@@ -108,7 +108,7 @@ function createModelSettings({getCli,testMode=false,capture=captureMetadata,read
       codex:{models:visible,source,ready:codexReady&&visible.length>0,note:'설치된 Codex의 모델 목록입니다. 계정·조직 권한에 따라 실행 가능 여부가 달라질 수 있습니다.',message:!codexReady?'Codex CLI를 업데이트하면 모델·추론 강도를 선택할 수 있습니다.':!visible.length?'Codex 모델 목록을 읽지 못했습니다. 연결 상태를 다시 확인해주세요.':''},
       claude:{models:claudeOptions,source:testMode?'test_fixture':claudeOptions.length?'cli_initialization':'unavailable',ready:claudeReady&&claudeOptions.length>0,minimumVersion:'2.1.293',note:'Claude Code가 제공한 모델 이름·버전과 지원 강도입니다. 확인된 버전으로 요청하며 실제 실행 모델은 결과에 별도로 기록합니다. 계정·조직 권한에 따라 실행 가능 여부가 달라질 수 있습니다.',message:!claudeReady?'모델별 추론 강도를 선택하려면 Claude Code 2.1.293 이상으로 업데이트해주세요.':!claudeOptions.length?'Claude 모델 이름·버전을 읽지 못했습니다. 모델 목록 다시 확인을 눌러주세요.':''},
       defaults:{codex:{model:codexDefault?.id||'',effort:codexDefault?.defaultEffort||'medium'},claude:{model:claudeDefault?.id||'',effort:claudeDefault?.defaultEffort||'medium'}},
-      speed:{codex:'standard',note:'중계기 실행은 Codex 표준 속도로 요청합니다. PC의 빠른 처리 기본값을 따르지 않습니다.'},
+      speed:{codex:'standard',note:'조박사는 Codex를 표준 속도로 요청합니다. PC의 빠른 처리 기본값을 따르지 않습니다.'},
       checkedAt:new Date().toISOString(),
     };
     cached={time:Date.now(),value};return clone(value);

@@ -5,6 +5,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const readline = require('node:readline');
 const {spawn, execFile} = require('node:child_process');
 const {createStore,absolute:projectPath} = require('./project-store.cjs');
 const {discoverClis} = require('./cli-discovery.cjs');
@@ -29,7 +30,7 @@ if (!validateVersion(appVersion)) throw new Error('앱 버전 정보를 읽을 �
 const appUpdatePaths = updatePaths(ROOT, RUNTIME);
 const pendingUpdate = readTransaction(appUpdatePaths);
 if (pendingUpdate && process.env.AI_BRIDGE_UPDATE_BOOT_ID !== pendingUpdate.id) {
-  throw new Error('업데이트 복구가 필요합니다. 협업툴 시작 파일을 실행해 주세요.');
+  throw new Error('업데이트 복구가 필요합니다. 조박사 시작 파일을 실행해 주세요.');
 }
 delete process.env.AI_BRIDGE_UPDATE_BOOT_ID;
 for (const p of [RUNTIME, RUNS, ROOMS]) fs.mkdirSync(p, {recursive:true});
@@ -131,7 +132,7 @@ function presentationWarning(run,error){
 function listHistory() { return [...records.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,30).map(r=>({id:r.id,mode:r.mode||'project',workflow:r.workflow,projectId:r.projectId,projectName:r.projectName,task:r.task,status:r.status,createdAt:r.createdAt,result:r.result})); }
 for(const id of fs.readdirSync(RUNS)) {
   if(!/^[a-zA-Z0-9-]+$/.test(id))continue;
-  try { const r=JSON.parse(fs.readFileSync(path.join(RUNS,id,'run.json'),'utf8')); if(['running','queued','stopping'].includes(r.status)){r.status='interrupted';r.phase='interrupted';r.finishedAt=new Date().toISOString();r.result={...r.result,verified:false,message:'중계 프로그램이 종료되어 이전 작업을 멈췄습니다.'};for(const call of r.modelCalls||[])if(call.status==='running'){call.status='interrupted';call.finishedAt=r.finishedAt;call.durationMs=Math.max(0,Date.parse(call.finishedAt)-Date.parse(call.startedAt));}r.usage=summarizeUsage(r.modelCalls||[]);save(r);} records.set(id,r); } catch {}
+  try { const r=JSON.parse(fs.readFileSync(path.join(RUNS,id,'run.json'),'utf8')); if(['running','queued','stopping'].includes(r.status)){r.status='interrupted';r.phase='interrupted';r.finishedAt=new Date().toISOString();r.result={...r.result,verified:false,message:'조박사가 종료되어 이전 작업을 멈췄습니다.'};for(const call of r.modelCalls||[])if(call.status==='running'){call.status='interrupted';call.finishedAt=r.finishedAt;call.durationMs=Math.max(0,Date.parse(call.finishedAt)-Date.parse(call.startedAt));}r.usage=summarizeUsage(r.modelCalls||[]);save(r);} records.set(id,r); } catch {}
 }
 
 function capture(command,args,opts={}) {
@@ -179,7 +180,7 @@ async function diagnose() {
         } catch {authenticated=false;}
       }
       const account=accountMetadata(kind,{authenticated,authMethod,apiKey},identity);
-      return[kind,{available:ver.code===0,authenticated,version:safeText(ver.stdout.trim()||ver.stderr.trim(),200),authMethod,executable:entry.command,...account,message:authenticated?'로그인 확인됨':kind==='claude'?'Claude 앱과 별도로 중계용 Claude Code 로그인이 필요합니다.':'Codex 로그인이 필요합니다.'}];
+      return[kind,{available:ver.code===0,authenticated,version:safeText(ver.stdout.trim()||ver.stderr.trim(),200),authMethod,executable:entry.command,...account,message:authenticated?'로그인 확인됨':kind==='claude'?'Claude 앱과 별도로 조박사가 쓰는 Claude Code 로그인이 필요합니다.':'Codex 로그인이 필요합니다.'}];
     }));
     toolInfo=Object.fromEntries(pairs);return toolInfo;
   })().finally(()=>{diagnosis=null;});return diagnosis;
@@ -341,9 +342,9 @@ function runCriteria(run){
   const p=run.projectSnapshot;
   const sourceLabel=p.sourceMode==='workdir'?'선택한 작업 폴더의 현재 내용':'별도로 지정한 기준 원본';
   const commandScope=run.workflow==='goal'
-    ? '등록된 빌드·검증 명령은 중계기가 실행합니다. GPT 구현 담당은 이미 설치된 로컬 도구로 필요한 프로젝트 테스트를 실행할 수 있습니다. 도구 설치, 외부 네트워크 사용, 원격 전송, 커밋·푸시·배포는 하지 않습니다.'
-    : '빌드·검증 명령은 중계기가 실행합니다. 모델은 명령을 대신 실행하거나 별도 설치·네트워크 요청을 하지 않습니다.';
-  return `프로젝트 작업 계약\n프로젝트: ${p.name}\n작업 폴더: ${p.workDir}\n원본 기준: ${sourceLabel}\n기준 원본(파일 또는 폴더): ${p.sourcePath}\n결과 파일: ${p.outputPath||'프로젝트 소스가 결과물이며 별도 파일은 지정하지 않음'}\n읽기 전용 점검: ${run.readOnly?'예':'아니오'}\n추가 작업 기준:\n${p.instructions||'별도 입력 없음'}\n\n- 현재 요청에 필요한 파일만 읽고 수정합니다. 대형 완성 HTML·압축 자산·모델의 본문을 반복해서 읽지 말고 필요한 소스와 요약 정보를 사용합니다.\n- 작업 폴더 밖의 원본·기준 파일은 읽기만 합니다. 사용자 요청 밖의 화면·데이터·계산·카메라·다른 기능을 유지합니다.\n- 이 중계 작업과 전달된 근거만 사용하며, 다른 앱 채팅의 기억을 가정하지 않습니다.\n- 실제 실행한 검증과 추론·미확인 항목을 구분합니다. 모델의 승인만으로 실행 검증을 통과했다고 말하지 않습니다.\n- ${commandScope}\n\n선택된 작업 기준 파일의 이번 실행 시점 내용:\n`+run.criteriaSnapshot.map(f=>`--- ${f.path} (SHA256 ${f.sha256}) ---\n${f.text}`).join('\n\n');
+    ? '등록된 빌드·검증 명령은 앱이 실행합니다. GPT 구현 담당은 이미 설치된 로컬 도구로 필요한 프로젝트 테스트를 실행할 수 있습니다. 도구 설치, 외부 네트워크 사용, 원격 전송, 커밋·푸시·배포는 하지 않습니다.'
+    : '빌드·검증 명령은 앱이 실행합니다. 모델은 명령을 대신 실행하거나 별도 설치·네트워크 요청을 하지 않습니다.';
+  return `프로젝트 작업 계약\n프로젝트: ${p.name}\n작업 폴더: ${p.workDir}\n원본 기준: ${sourceLabel}\n기준 원본(파일 또는 폴더): ${p.sourcePath}\n결과 파일: ${p.outputPath||'프로젝트 소스가 결과물이며 별도 파일은 지정하지 않음'}\n읽기 전용 점검: ${run.readOnly?'예':'아니오'}\n추가 작업 기준:\n${p.instructions||'별도 입력 없음'}\n\n- 현재 요청에 필요한 파일만 읽고 수정합니다. 대형 완성 HTML·압축 자산·모델의 본문을 반복해서 읽지 말고 필요한 소스와 요약 정보를 사용합니다.\n- 작업 폴더 밖의 원본·기준 파일은 읽기만 합니다. 사용자 요청 밖의 화면·데이터·계산·카메라·다른 기능을 유지합니다.\n- 이 작업과 전달된 근거만 사용하며, 다른 앱 채팅의 기억을 가정하지 않습니다.\n- 실제 실행한 검증과 추론·미확인 항목을 구분합니다. 모델의 승인만으로 실행 검증을 통과했다고 말하지 않습니다.\n- ${commandScope}\n\n선택된 작업 기준 파일의 이번 실행 시점 내용:\n`+run.criteriaSnapshot.map(f=>`--- ${f.path} (SHA256 ${f.sha256}) ---\n${f.text}`).join('\n\n');
 }
 function publishFile(run,source,relative){
   const target=path.join(RUNS,run.id,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(source,target);
@@ -381,7 +382,7 @@ async function questionWorkflow(run){
   try{
     run.status='running';run.startedAt ||= new Date().toISOString();phase(run,'plan');
     fs.writeFileSync(path.join(runDir,'request-gpt.txt'),criteria,'utf8');
-    event(run,'중계','message',`프로젝트 설정 없이 일반 질문을 처리합니다. GPT 초안 → Claude 검토 → GPT 최종 답변 순서로 진행하며, 검토는 최대 ${run.rounds}회입니다.`);
+    event(run,'조박사','message',`프로젝트 설정 없이 일반 질문을 처리합니다. GPT 초안 → Claude 검토 → GPT 최종 답변 순서로 진행하며, 검토는 최대 ${run.rounds}회입니다.`);
     for(let round=1;round<=run.rounds;round++){
       if(run.cancelled)throw new Error('작업 중단');run.round=round;
       const roundDir=path.join(runDir,'round-'+round);fs.mkdirSync(roundDir,{recursive:true});
@@ -407,11 +408,11 @@ async function questionWorkflow(run){
     fs.writeFileSync(path.join(runDir,'answer-gpt.txt'),answer,'utf8');
     run.status='completed';phase(run,'complete');
     run.result={answer,reviewed:true,reviewApproved:finalReview?.approved===true&&finalReview?.needsAnotherRound===false,review:finalReview,verified:false,verificationConfigured:false,commandVerified:false,verificationScope:'model_review',message:'상호 검토 완료',outputUrl:null};
-    event(run,'중계','success','GPT와 Claude의 상호 검토 및 GPT 최종 답변을 완료했습니다. 모델 간 검토는 모든 사실이 독립적으로 검증됐다는 의미는 아닙니다.');
+    event(run,'조박사','success','GPT와 Claude의 상호 검토 및 GPT 최종 답변을 완료했습니다. 모델 간 검토는 모든 사실이 독립적으로 검증됐다는 의미는 아닙니다.');
   }catch(error){
     run.status=run.cancelled?'stopped':'failed';run.phase=run.status;
     run.result={...run.result,verified:false,verificationConfigured:false,commandVerified:false,verificationScope:'model_review',message:safeText(error.message)};
-    event(run,'중계',run.cancelled?'status':'error',run.cancelled?'요청에 따라 답변 생성을 중단했습니다.':error.message);
+    event(run,'조박사',run.cancelled?'status':'error',run.cancelled?'요청에 따라 답변 생성을 중단했습니다.':error.message);
   }finally{finalizeRun(run);}
 }
 async function workflow(run){
@@ -423,7 +424,7 @@ async function workflow(run){
     run.sourceBefore=fs.statSync(p.sourcePath).isFile()?await fileSignature(p.sourcePath):{path:p.sourcePath,kind:'directory'};
     const referenceBefore=await referenceSignature(p),criteria=runCriteria(run);
     fs.writeFileSync(path.join(runDir,'request-gpt.txt'),criteria+'\n사용자 요청\n'+run.task,'utf8');
-    event(run,'중계','message',`프로젝트 '${p.name}'에서 최대 ${run.rounds}회 ${run.readOnly?'읽기 전용 점검':'Codex 수정 → Claude 검토'}를 진행합니다. 작업 원본과 기준은 이번 실행 동안 고정됩니다.`);
+    event(run,'조박사','message',`프로젝트 '${p.name}'에서 최대 ${run.rounds}회 ${run.readOnly?'읽기 전용 점검':'Codex 수정 → Claude 검토'}를 진행합니다. 작업 원본과 기준은 이번 실행 동안 고정됩니다.`);
     for(let round=1;round<=run.rounds;round++){
       if(run.cancelled)throw new Error('작업 중단');run.round=round;
       const roundDir=path.join(runDir,'round-'+round);fs.mkdirSync(roundDir,{recursive:true});
@@ -464,11 +465,11 @@ async function workflow(run){
     if(p.outputPath){if(!fs.existsSync(p.outputPath)||!fs.statSync(p.outputPath).isFile())throw new Error('지정한 결과 파일을 찾지 못했습니다: '+p.outputPath);outputUrl=publishFile(run,p.outputPath,path.basename(p.outputPath));}
     run.status=passed?'completed':reviewPassed&&!lastQa?.configured?'needs_review':'needs_changes';phase(run,passed?'complete':run.status);
     run.result={...run.result,verified:passed,verificationConfigured:lastQa?.configured===true,commandVerified:lastQa?.passed===true,verificationScope:lastQa?.scope||'not_configured',outputUrl,outputLabel:run.outputLabel,artifacts:collectArtifacts(run,publishFile),message:passed?'설정한 검증 명령과 Claude 코드 검토를 통과했습니다. 브라우저·모든 기능의 검증 여부는 설정한 검증 범위에 따릅니다.':run.status==='needs_review'?'Claude 코드 검토는 완료됐지만 검증 명령이 없어 실행 검증은 미확인입니다.':'검토 또는 검증에서 남은 문제가 있습니다. 후보를 완료본으로 표시하지 않습니다.'};
-    event(run,'중계',passed?'success':'review',run.result.message);
+    event(run,'조박사',passed?'success':'review',run.result.message);
   }catch(error){
     run.status=run.cancelled?'stopped':'failed';run.phase=run.status;
     run.result={...run.result,verified:false,verificationConfigured:!!p.verifyCommand,commandVerified:false,verificationScope:p.verifyCommand?'configured_command':'not_configured',message:safeText(error.message)};
-    event(run,'중계',run.cancelled?'status':'error',run.cancelled?'요청에 따라 현재 작업과 검증을 중단했습니다.':error.message);
+    event(run,'조박사',run.cancelled?'status':'error',run.cancelled?'요청에 따라 현재 작업과 검증을 중단했습니다.':error.message);
   }finally{finalizeRun(run);}
 }
 const MAX_GOAL_TASKS = 6;
@@ -479,7 +480,7 @@ function validateGoalScope(project) {
   const root = fs.realpathSync.native(project.workDir);
   const protectedRoots = [...new Set([ROOT, STATE_ROOT, RUNS, ROOMS, RUNTIME])];
   if (protectedRoots.some(dir => within(root, dir) || within(dir, root))) {
-    throw Object.assign(new Error('협업툴 설치 폴더와 기록 폴더 밖의 프로젝트를 선택해 주세요.'), {status:400});
+    throw Object.assign(new Error('조박사 설치 폴더와 기록 폴더 밖의 프로젝트를 선택해 주세요.'), {status:400});
   }
   for (const file of [project.outputPath, project.verifyReport].filter(Boolean)) {
     let existing = file;
@@ -619,7 +620,7 @@ async function goalWorkflow(run) {
     const planSchema={type:'object',properties:{summary:{type:'string'},tasks:{type:'array',items:taskSchema}},required:['summary','tasks'],additionalProperties:false};
     const agreement = await modelStep('codex','agreement',planRequest+` 서로의 제안을 종합해 순서대로 실행할 최대 ${MAX_GOAL_TASKS}개 작업을 확정하고, JSON 스키마에 맞춰 출력하세요.\nGPT 제안 ${safeText(proposal.text,8000)}\nClaude 제안 ${safeText(response.text,8000)}`,{schema:planSchema});
     run.goalPlan = validateGoalPlan(goalJson(agreement));
-    event(run,'중계','success',run.goalPlan.summary);
+    event(run,'조박사','success',run.goalPlan.summary);
     for (const task of run.goalPlan.tasks) await perform(task,'execution');
     await runVerification();
     review = await peerReview();
@@ -662,7 +663,7 @@ async function goalWorkflow(run) {
     run.goalHandoff = null;
     run.writerAnswer = handoffs.map(({task,summary})=>`- ${PROVIDER_NAMES[task.provider]} · ${task.title} ${summary}`).join('\n');
     run.result = {verified:false,verificationConfigured:!!project.verifyCommand,commandVerified:false,verificationScope:project.verifyCommand?'configured_command':'not_configured',review,message:safeText(error.message)};
-    event(run,'중계',run.cancelled?'status':'error',error.message);
+    event(run,'조박사',run.cancelled?'status':'error',error.message);
   } finally {
     finalizeRun(run);
   }
@@ -710,7 +711,7 @@ function publicRoom(room) {
   }
   return {...roomSummary(room),canWrite:roomCanWrite(room),memo:room.memo || null,workDir:room.projectSnapshot?.workDir || null,
     git:publicGit(room),plan:room.plan || null,gitAvailable:!room.git && !!room.projectSnapshot && isGitRoot(room.projectSnapshot.workDir),
-    messages,maxTurns,turns,batchLimit,next,persistenceWarning,usage,policy,pausedReason,expectedNext};
+    messages,maxTurns,turns,batchLimit,next,persistenceWarning,usage,policy,pausedReason,expectedNext,importedFrom:SESSION_TOOLS[room.importedFrom?.tool] || null};
 }
 function roomPage(room, end = room.messages.length) {
   const offset = Math.max(0,end-50);
@@ -768,7 +769,7 @@ function loadRooms() {
       if (room.status !== 'idle') {
         room.status = 'idle';
         for (const message of room.messages) if (message.status === 'running') {
-          Object.assign(message,{status:'stopped',error:'중계 프로그램이 종료되어 답변이 중단됐습니다.'});
+          Object.assign(message,{status:'stopped',error:'조박사가 종료되어 답변이 중단됐습니다.'});
         }
         for (const call of room.modelCalls) if (call.status === 'running') call.status = 'interrupted';
         saveRoom(room);
@@ -853,7 +854,7 @@ ${registered.length ? `- 사용자가 등록한 명령은 RUN: ${registered.join
 function roomPrompt(turn) {
   const {room,message} = turn, self = PROVIDER_NAMES[message.from], peer = self === 'GPT' ? 'Claude' : 'GPT';
   const remaining = Math.max(0,(room.batchLimit || room.maxTurns) - room.turns - 1);
-  return `당신은 ${self}입니다. 사용자, GPT, Claude 셋이 함께 쓰는 대화방에서 이번 차례의 메시지 하나를 한국어로 작성하세요.
+  return `당신은 ${self}입니다. 사용자, GPT, Claude 셋이 함께 쓰는 앱 「조박사」의 대화방에서 이번 차례의 메시지 하나를 한국어로 작성하세요.
 
 [대화 방식]
 - 앞선 대화를 이어받아 답하고, 이미 나온 내용을 반복하지 마세요.
@@ -1395,7 +1396,7 @@ function cloneTarget(rawUrl, rawParent) {
   const name = url.replace(/[?#].*$/,'').replace(/\/+$/,'').split(/[/\\:]/).at(-1).replace(/\.git$/i,'');
   if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) throw refuseGit('저장소 이름을 확인해 주세요.',400);
   const parent = projectPath(rawParent,'받을 위치',{directory:true}), target = path.join(parent,name);
-  if ([ROOT,STATE_ROOT].some(dir=>within(dir,target))) throw refuseGit('협업툴 설치 폴더 밖의 위치를 선택해 주세요.',400);
+  if ([ROOT,STATE_ROOT].some(dir=>within(dir,target))) throw refuseGit('조박사 설치 폴더 밖의 위치를 선택해 주세요.',400);
   if (fs.existsSync(target)) throw refuseGit(`같은 이름의 폴더가 이미 있습니다: ${target}. 이미 받은 저장소라면 폴더 연결을 사용해 주세요.`);
   return {url,target};
 }
@@ -1602,6 +1603,272 @@ function firstSpeaker(room, text) {
   return [room.messages.findLast(message=>PROVIDER_NAMES[message.from])?.from || 'claude'];
 }
 
+function newRoom(fields) {
+  const now = new Date().toISOString();
+  return {id:crypto.randomUUID(),projectSnapshot:null,access:'read',modelSettings:null,maxTurns:6,turns:0,next:null,status:'idle',createdAt:now,updatedAt:now,messages:[],modelCalls:[],...fields};
+}
+
+// Earlier Claude Code and Codex conversations on this PC can be copied into a room. The originals are only read.
+const SESSION_TOOLS = {claude:'Claude Code',codex:'Codex'};
+const SESSION_LIST_LIMIT = 200;
+const SESSION_MESSAGE_LIMIT = 1000;
+const CLAUDE_HOME = TEST ? path.join(STATE_ROOT,'claude-config') : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(),'.claude');
+// Claude Code keeps hook output, editor context and local command output next to what the user typed.
+const SESSION_NOISE = /<(system-reminder|task-notification|ide_[a-z_]+|local-command-[a-z]+|bash-[a-z]+|[a-z-]+-hook)>[\s\S]*?<\/\1>|\[Request interrupted by user[^\]]*\]|<\/?pasted_content[^>]*>/g;
+function sessionError(text, status = 404) { return Object.assign(new Error(text),{status}); }
+function jsonRow(line) {
+  try { const row = JSON.parse(line); return row && typeof row === 'object' ? row : {}; }
+  catch { return {}; } // A session that is still open can end in half a line.
+}
+function sessionTitle(value) { return safeText(value,2000).replace(/\s+/g,' ').trim().slice(0,100); }
+function sessionMessages(self) {
+  const messages = [];
+  return {messages,add(from, value, time, command = false) {
+    const text = safeText(value,ROOM_REPLY_LIMIT).trim(), last = messages.at(-1);
+    if (!text) return;
+    const at = Number.isNaN(Date.parse(time)) ? new Date().toISOString() : new Date(time).toISOString();
+    if (from === self && last?.from === self) {
+      last.text = (last.text+'\n\n'+text).slice(0,ROOM_REPLY_LIMIT);
+      last.finishedAt = at;
+    } else if (from !== 'user' || last?.from !== 'user' || last.text !== text) {
+      messages.push({id:crypto.randomUUID(),from,text,status:'completed',createdAt:at,...(command ? {command} : {})});
+    }
+  }};
+}
+
+async function claudeSessionFiles() {
+  const base = path.join(CLAUDE_HOME,'projects'), files = [];
+  const folders = await fsp.readdir(base,{withFileTypes:true}).catch(error=>{ if (error.code === 'ENOENT') return []; throw error; });
+  for (const folder of folders) if (folder.isDirectory()) {
+    for (const name of await fsp.readdir(path.join(base,folder.name)).catch(()=>[])) {
+      const id = name.match(/^([a-f0-9-]{36})\.jsonl$/)?.[1];
+      if (id) files.push({id,file:path.join(base,folder.name,name)});
+    }
+  }
+  return files;
+}
+function claudeUserText(row) {
+  const queued = row.attachment?.type === 'queued_command' ? row.attachment : null, origin = queued?.origin || row.origin;
+  if (row.isMeta || row.isCompactSummary || (origin && origin.kind !== 'human') || (queued && (queued.commandMode ?? 'prompt') !== 'prompt')) return {text:''};
+  // Answers the user picked in Claude Code's question cards are decisions worth keeping.
+  if (row.toolUseResult?.answers) return {text:Object.entries(row.toolUseResult.answers).map(([question,answer])=>`${question} → ${answer}`).join('\n')};
+  const content = queued ? queued.prompt : row.message?.content;
+  const parts = typeof content === 'string' ? [{type:'text',text:content}] : Array.isArray(content) ? content : [];
+  let text = parts.filter(part=>part?.type === 'text').map(part=>part.text).join('\n').replace(SESSION_NOISE,'').trim();
+  const rejected = parts.find(part=>part?.type === 'tool_result' && part.is_error && typeof part.content === 'string')?.content;
+  text ||= rejected?.match(/To tell you how to proceed, the user said:\n([\s\S]+)/)?.[1] || '';
+  const command = text.match(/<command-name>\s*(\S+?)\s*<\/command-name>/);
+  if (command) text = command[1]+' '+(text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || '');
+  const attached = parts.filter(part=>['image','document'].includes(part?.type)).length;
+  return {text:text+(attached ? `\n[첨부 ${attached}개는 가져오지 않음]` : ''),command:!!command};
+}
+function claudeReplyText(row) {
+  if (row.isApiErrorMessage || row.message?.model === '<synthetic>' || !Array.isArray(row.message?.content)) return '';
+  return row.message.content.map(part=>part?.type === 'text' ? part.text : part?.type === 'tool_use' && part.name === 'ExitPlanMode' ? part.input?.plan : '').filter(Boolean).join('\n\n');
+}
+function claudeTitle(rows) {
+  const last = (type,key) => rows.findLast(row=>row.type === type && row[key])?.[key];
+  return sessionTitle(last('custom-title','customTitle') || last('ai-title','aiTitle') || '');
+}
+async function claudeSessionInfo({id,file}) {
+  let handle;
+  try {
+    const stat = await fsp.stat(file);
+    handle = await fsp.open(file);
+    const read = async(start, length) => {
+      const {buffer,bytesRead} = await handle.read(Buffer.alloc(length),0,length,start);
+      return buffer.toString('utf8',0,bytesRead).split('\n').map(jsonRow);
+    };
+    const part = 64*1024, prompt = rows => { for (const row of rows) if (row.type === 'user') { const {text,command} = claudeUserText(row); if (text.trim() && !command) return text; } };
+    let head = await read(0,Math.min(part,stat.size));
+    if (head.find(row=>row.uuid)?.isSidechain) return null;
+    // A long pasted request or file can push the first message past the first part.
+    if (!prompt(head) && stat.size > part) head = await read(0,Math.min(2*1024*1024,stat.size));
+    const tail = stat.size > part ? await read(stat.size-part,part) : [];
+    const title = claudeTitle([...head,...tail]) || sessionTitle(prompt(head) || '');
+    return title ? {tool:'claude',id,title,cwd:head.find(row=>row.cwd)?.cwd || '',updatedAt:stat.mtime.toISOString()} : null;
+  } catch { return null; }
+  finally { await handle?.close(); }
+}
+async function listClaudeSessions() {
+  const files = await claudeSessionFiles();
+  const dated = await Promise.all(files.map(async item=>({...item,time:(await fsp.stat(item.file).catch(()=>null))?.mtimeMs || 0})));
+  const recent = dated.sort((a,b)=>b.time-a.time).slice(0,SESSION_LIST_LIMIT);
+  return (await Promise.all(recent.map(claudeSessionInfo))).filter(Boolean);
+}
+async function readClaudeSession(id) {
+  const file = (await claudeSessionFiles()).find(item=>item.id === id)?.file;
+  if (!file) throw sessionError('가져올 대화를 찾지 못했습니다. 목록을 다시 열어 주세요.');
+  const rows = new Map(), titles = [], edits = new Map();
+  let cwd = '', previous = null, leaf = null;
+  for await (const line of readline.createInterface({input:fs.createReadStream(file),crlfDelay:Infinity})) {
+    const row = jsonRow(line);
+    if (['custom-title','ai-title'].includes(row.type)) titles.push(row);
+    if (!row.uuid || row.isSidechain) continue;
+    cwd ||= row.cwd || '';
+    for (const part of Array.isArray(row.message?.content) ? row.message.content : []) {
+      if (part?.type === 'tool_use' && ['Edit','MultiEdit','Write','NotebookEdit'].includes(part.name)) edits.set(part.id,part.input?.file_path || part.input?.notebook_path);
+      if (part?.type === 'tool_result' && part.is_error) edits.delete(part.tool_use_id);
+    }
+    const entry = {parent:row.parentUuid,logical:row.logicalParentUuid,compacted:row.subtype === 'compact_boundary',previous,time:row.timestamp,
+      ...(row.type === 'assistant' ? {from:'claude',text:claudeReplyText(row)} : row.type === 'user' || row.attachment ? {from:'user',...claudeUserText(row)} : {})};
+    rows.set(row.uuid,entry);
+    previous = entry;
+    if (row.type === 'user' || row.type === 'assistant') leaf = entry;
+  }
+  // Rewinding leaves abandoned branches in the file, so follow the links back from the latest message.
+  const chain = [];
+  for (let entry = leaf; entry && !entry.seen; entry = rows.get(entry.parent) || rows.get(entry.logical) || (entry.parent || entry.compacted ? entry.previous : null)) {
+    entry.seen = true;
+    chain.push(entry);
+  }
+  const {messages,add} = sessionMessages('claude');
+  for (const entry of chain.reverse()) if (entry.text) add(entry.from,entry.text,entry.time,entry.command);
+  // Settings commands such as /model never reach Claude, unlike custom commands that start work.
+  const talk = messages.filter((message,index)=>!message.command || messages[index+1]?.from === 'claude');
+  for (const message of talk) delete message.command;
+  return {title:claudeTitle(titles) || sessionTitle(talk.find(message=>message.from === 'user')?.text || ''),cwd,messages:talk,files:[...new Set(edits.values())].filter(Boolean)};
+}
+
+// The same local protocol the Codex app uses. Listing and reading threads makes no model calls.
+async function codexApp(action) {
+  if (!cli.codex) await diagnose();
+  const entry = cli.codex;
+  if (!entry) throw sessionError('Codex 실행 파일을 찾지 못했습니다.',409);
+  const child = spawn(entry.command,[...(entry.args || []),'app-server'],{cwd:RUNTIME,windowsHide:true,stdio:['pipe','pipe','ignore']});
+  const waiting = new Map();
+  let sent = 0, failure = null;
+  const fail = error => { failure ||= error; for (const {reject} of waiting.values()) reject(failure); waiting.clear(); };
+  const timer = setTimeout(()=>fail(new Error('Codex의 응답 시간이 지났습니다.')),60000);
+  child.on('error',fail);
+  child.on('close',()=>fail(new Error('Codex가 대화 목록을 제공하지 않았습니다. Codex를 최신 버전으로 업데이트해 주세요.')));
+  child.stdin.on('error',()=>{});
+  child.stdout.setEncoding('utf8');
+  readline.createInterface({input:child.stdout}).on('line',line=>{
+    const reply = jsonRow(line), request = !reply.method && waiting.get(reply.id);
+    if (!request) return;
+    waiting.delete(reply.id);
+    if (reply.error) request.reject(new Error(safeText(reply.error.message || 'Codex가 요청을 처리하지 못했습니다.',500)));
+    else request.resolve(reply.result);
+  });
+  const send = (method, params) => new Promise((resolve,reject)=>{
+    if (failure) return reject(failure);
+    waiting.set(++sent,{resolve,reject});
+    child.stdin.write(JSON.stringify({id:sent,method,params})+'\n');
+  });
+  try {
+    await send('initialize',{clientInfo:{name:'jobaksa',title:'조박사',version:appVersion}});
+    child.stdin.write(JSON.stringify({method:'initialized'})+'\n');
+    return await action(send);
+  } finally {
+    clearTimeout(timer);
+    child.stdin.end();
+    setTimeout(()=>{ if (child.exitCode === null && child.signalCode === null) killTree(child); },2000).unref();
+  }
+}
+// The Codex editor extension puts open files and selections before the typed request.
+function codexUserText(value) { return String(value || '').split('## My request for Codex:').at(-1).trim(); }
+function codexTime(seconds) { return Number.isFinite(seconds) ? new Date(seconds*1000).toISOString() : null; }
+async function listCodexSessions() {
+  const threads = await codexApp(async send=>{
+    const found = [];
+    let cursor = null;
+    do {
+      const page = await send('thread/list',{limit:100,cursor,sortKey:'updated_at',modelProviders:[]});
+      found.push(...page.data);
+      cursor = page.nextCursor;
+    } while (cursor && found.length < SESSION_LIST_LIMIT);
+    return found;
+  });
+  return threads.map(thread=>({tool:'codex',id:thread.id,title:sessionTitle(thread.name || codexUserText(thread.preview)),cwd:thread.cwd || '',
+    updatedAt:codexTime(thread.updatedAt ?? thread.createdAt) || new Date(0).toISOString()})).filter(item=>item.title);
+}
+async function readCodexSession(id) {
+  const thread = await codexApp(async send=>{
+    const {thread} = await send('thread/read',{threadId:id});
+    thread.turns = [];
+    let cursor = null;
+    try {
+      do {
+        const page = await send('thread/turns/list',{threadId:id,cursor,limit:100,itemsView:'full',sortDirection:'asc'});
+        thread.turns.push(...page.data);
+        cursor = page.nextCursor;
+      } while (cursor);
+    } catch { // Older Codex versions return the whole thread at once.
+      thread.turns = (await send('thread/read',{threadId:id,includeTurns:true})).thread.turns;
+    }
+    return thread;
+  }).catch(error=>{ throw sessionError('Codex 대화를 읽지 못했습니다. '+safeText(error.message,300),error.status || 502); });
+  const {messages,add} = sessionMessages('codex'), files = new Set();
+  for (const turn of thread.turns || []) {
+    const answered = turn.items.some(item=>item.type === 'agentMessage' && item.phase === 'final_answer');
+    for (const item of turn.items) {
+      const time = item.completedAtMs || codexTime(turn.startedAt ?? thread.createdAt);
+      if (item.type === 'userMessage') {
+        const attached = item.content.filter(part=>/image|audio/i.test(part.type)).length;
+        add('user',codexUserText(item.content.filter(part=>part.type === 'text').map(part=>part.text).join('\n'))+(attached ? `\n[첨부 ${attached}개는 가져오지 않음]` : ''),time);
+      } else if (item.type === 'plan' || (item.type === 'agentMessage' && !(answered && item.phase === 'commentary'))) add('codex',item.text,time);
+      else if (item.type === 'fileChange' && item.status === 'completed') for (const change of item.changes) files.add(change.path);
+    }
+  }
+  return {title:sessionTitle(thread.name || codexUserText(thread.preview)),cwd:thread.cwd || '',messages,files:[...files]};
+}
+
+// A home folder, a drive root and this app's own folder are never offered as a project.
+async function sessionFolder(cwd) {
+  if (!cwd || !path.isAbsolute(cwd)) return null;
+  try {
+    const dir = await fsp.realpath(cwd), home = await fsp.realpath(os.homedir());
+    if (!(await fsp.stat(dir)).isDirectory() || within(dir,home) || [ROOT,STATE_ROOT].some(base=>within(base,dir) || within(dir,base))) return null;
+    return {path:dir,projectId:projects.get().projects.find(project=>!path.relative(project.workDir,dir))?.id || null};
+  } catch { return null; }
+}
+function sessionNotice(tool, session, omitted) {
+  const files = session.files.map(file=>{
+    const relative = path.isAbsolute(file) ? path.relative(session.cwd || path.sep,file) : file;
+    return !session.cwd || relative.startsWith('..') || path.isAbsolute(relative) ? file : relative;
+  });
+  return [`여기까지 ${SESSION_TOOLS[tool]}에서 가져온 대화입니다. 메시지 ${session.messages.length}개${omitted ? `를 가져왔고, 오래된 ${omitted}개는 뺐습니다` : ''}.`,
+    '그때 실행한 명령의 결과와 읽은 파일 내용은 들어 있지 않으므로 필요하면 다시 확인하세요.',
+    files.length ? `그 대화에서 편집 도구로 고친 파일: ${files.slice(0,20).join(', ')}${files.length > 20 ? ` 외 ${files.length-20}개` : ''}` : ''].filter(Boolean).join('\n');
+}
+async function sessionRequest(req, res, url) {
+  if (url.pathname === '/api/sessions' && req.method === 'GET') {
+    const lists = await Promise.allSettled([listClaudeSessions(),listCodexSessions()]), folders = new Map();
+    const warnings = lists.flatMap((list,index)=>list.status === 'rejected' ? [`${Object.values(SESSION_TOOLS)[index]} 대화를 읽지 못했습니다. ${safeText(list.reason.message,300)}`] : []);
+    const found = lists.flatMap(list=>list.value || []).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    const sessions = await Promise.all(found.map(async item=>{
+      if (!folders.has(item.cwd)) folders.set(item.cwd,sessionFolder(item.cwd));
+      return {...item,folder:(await folders.get(item.cwd))?.path || null,
+        roomId:[...rooms.values()].findLast(room=>room.importedFrom?.tool === item.tool && room.importedFrom.id === item.id)?.id || null};
+    }));
+    return json(res,200,{sessions,warnings});
+  }
+  if (url.pathname === '/api/sessions/import' && req.method === 'POST') {
+    const input = await body(req), id = String(input.id || '');
+    if (!Object.hasOwn(SESSION_TOOLS,String(input.tool)) || !/^[\w-]{1,100}$/.test(id)) return json(res,400,{message:'가져올 대화를 골라 주세요.'});
+    assertRoomFree();
+    const session = await (input.tool === 'claude' ? readClaudeSession : readCodexSession)(id);
+    if (!session.messages.length) return json(res,409,{message:'이 대화에는 가져올 메시지가 없습니다.'});
+    const folder = input.link === true ? await sessionFolder(session.cwd) : null;
+    if (input.link === true && !folder) return json(res,409,{message:'이 대화의 폴더를 연결할 수 없습니다. 폴더 연결을 끄고 다시 가져와 주세요.'});
+    assertRoomFree();
+    const projectSnapshot = folder && roomProject(folder.projectId || projects.create({workDir:folder.path}).id);
+    const access = input.access === 'write' && projectSnapshot ? 'write' : 'read';
+    checkRoomProject({projectSnapshot,access});
+    const omitted = Math.max(0,session.messages.length-SESSION_MESSAGE_LIMIT);
+    session.messages.splice(0,omitted);
+    const room = newRoom({title:session.title || SESSION_TOOLS[input.tool]+' 대화',projectSnapshot,access,policy:roomPolicy(),messages:session.messages,importedFrom:{tool:input.tool,id}});
+    addRoomMessage(room,'system',{kind:'notice',text:sessionNotice(input.tool,session,omitted)});
+    fs.mkdirSync(path.join(ROOMS,room.id,'workspace'),{recursive:true});
+    saveRoom(room);
+    rooms.set(room.id,room);
+    publishRoom(room);
+    return json(res,201,{roomId:room.id});
+  }
+  return json(res,404,{message:'지원하지 않는 요청입니다.'});
+}
+
 async function roomRequest(req, res, url) {
   if (url.pathname === '/api/rooms/events' && req.method === 'GET') {
     return subscribeRooms(req,res,null,{rooms:listRooms()});
@@ -1624,8 +1891,7 @@ async function roomRequest(req, res, url) {
     checkRoomProject({projectSnapshot,access});
     if (input.git === true && access !== 'write') return json(res,400,{message:'Git 작업에는 파일 수정 허용이 필요합니다.'});
     const modelSettings = await prepareRoom(input.modelSettings);
-    const now = new Date().toISOString();
-    const room = {id:crypto.randomUUID(),title:text.replace(/\s+/g,' ').slice(0,60),projectSnapshot,access,policy,modelSettings,maxTurns,turns:0,next:null,status:'idle',createdAt:now,updatedAt:now,messages:[],modelCalls:[]};
+    const room = newRoom({title:text.replace(/\s+/g,' ').slice(0,60),projectSnapshot,access,policy,modelSettings,maxTurns});
     const started = input.git === true ? await withGit(()=>startRoomGit(room)) : null;
     fs.mkdirSync(path.join(ROOMS,room.id,'workspace'),{recursive:true});
     rooms.set(room.id,room);
@@ -1935,7 +2201,7 @@ async function fileResponse(res,file,{download=false}={}) {
 }
 const server=http.createServer(async(req,res)=>{
   try {
-    if(!allowedRequest(req))return json(res,403,{message:'이 PC의 중계 화면에서만 사용할 수 있습니다.'});
+    if(!allowedRequest(req))return json(res,403,{message:'이 PC의 조박사 화면에서만 사용할 수 있습니다.'});
     const url=new URL(req.url,'http://'+req.headers.host);
     if(req.method==='GET'&&url.pathname==='/api/status')return json(res,200,{application:'ai-collaboration-gpt',bridgeRoot:ROOT,runsRoot:RUNS,project:projects.selected(),projects:projects.get().projects.map(project=>({...project,git:isGitRoot(project.workDir)})),selectedProjectId:projects.get().selectedProjectId,tools:toolInfo,rooms:url.searchParams.has('compact') ? undefined : listRooms(),roomBusy:!!activeRoom,activeRun:publicRun(active),history:listHistory(),loginPending:!!loginProcess||externalLoginPending(),testMode:TEST,appVersion,updating:isUpdating()});
     if(req.method==='GET'&&url.pathname==='/api/update')return json(res,200,updateStatus(await getUpdateConfig()));
@@ -2018,6 +2284,7 @@ const server=http.createServer(async(req,res)=>{
       const run={id,mode:'project',projectId:selected.id,projectName:selected.name,projectSnapshot,modelSettings,...(goal?{workflow:'goal',goalPhase:'proposal'}:{}),executionDefaults:{codexServiceTier:'default'},outputLabel,task:safeText(task,10000),rounds,round:0,status:'queued',phase:'plan',readOnly,createdAt:new Date().toISOString(),events:[],result:null,publishedFiles:[]};
       save(run);records.set(id,run);active=run;json(res,202,{runId:id});setImmediate(()=>goal?goalWorkflow(run):workflow(run));return;
     }
+    if(url.pathname.startsWith('/api/sessions'))return await sessionRequest(req,res,url);
     if(url.pathname==='/api/rooms'||url.pathname.startsWith('/api/rooms/'))return await roomRequest(req,res,url);
     if(req.method==='POST'&&url.pathname==='/api/stop') {
       const input=await body(req);if(!active||active.id!==input.runId)return json(res,404,{message:'진행 중인 작업을 찾지 못했습니다.'});
@@ -2027,7 +2294,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&answerMatch){
       const run=records.get(answerMatch[1]),answer=run&&publicRun(run).result?.answer;
       if(!run||!TERMINAL.has(run.status)||!answer)return json(res,404,{message:'최종 답변을 찾지 못했습니다.'});
-      const data=Buffer.from(answer,'utf8');res.writeHead(200,{'Content-Type':'text/markdown; charset=utf-8','Content-Disposition':'attachment; filename="AI-Collaboration-answer.md"','Content-Length':data.length,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'});return res.end(data);
+      const data=Buffer.from(answer,'utf8');res.writeHead(200,{'Content-Type':'text/markdown; charset=utf-8','Content-Disposition':`attachment; filename="answer.md"; filename*=UTF-8''${encodeURIComponent('조박사-답변.md')}`,'Content-Length':data.length,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'});return res.end(data);
     }
     const referenceMatch=url.pathname.match(/^\/api\/runs\/([a-zA-Z0-9-]+)\/references\/([a-f0-9]{64})$/);
     if(req.method==='GET'&&referenceMatch){

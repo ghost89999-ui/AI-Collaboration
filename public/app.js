@@ -146,7 +146,7 @@
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(path, { method: method || (body === undefined ? 'GET' : 'POST'), headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal: controller.signal });
-      let data; try { data = await response.json(); } catch (_) { throw new Error('중계 프로그램의 응답을 읽을 수 없습니다.'); }
+      let data; try { data = await response.json(); } catch (_) { throw new Error('조박사의 응답을 읽을 수 없습니다.'); }
       if (!response.ok) throw Object.assign(new Error(data.message || data.error || `요청을 처리하지 못했습니다 (${response.status}).`), { status: response.status, memo: data.memo });
       return data;
     } catch (error) { if (error.name === 'AbortError') throw new Error('응답을 기다리는 시간이 길어졌습니다. 연결 상태를 다시 확인해주세요.'); throw error; }
@@ -157,7 +157,7 @@
     if (isActive(state.activeRun) || room.serverBusy) return '진행 중인 작업이 끝나면 업데이트할 수 있습니다.';
     if (state.projectBusy || state.requestBusy || state.diagnosing || state.loggingIn) return '현재 요청을 처리한 뒤 업데이트할 수 있습니다.';
     if (state.projectDirty) return '프로젝트 설정 변경을 저장하거나 취소한 뒤 업데이트하세요.';
-    if (!state.online) return '중계 프로그램에 연결되면 업데이트할 수 있습니다.';
+    if (!state.online) return '조박사에 연결되면 업데이트할 수 있습니다.';
     return '';
   }
   function renderAppUpdate() {
@@ -297,7 +297,7 @@
   }
   function setOnline(online) {
     state.online = online;
-    $('server-state').textContent = !online && updateInProgress() ? '앱 다시 연결 중' : online ? '중계 프로그램 연결됨' : '연결 확인 중';
+    $('server-state').textContent = !online && updateInProgress() ? '앱 다시 연결 중' : online ? '조박사 연결됨' : '연결 확인 중';
     $('server-state').dataset.connected = String(online);
     $('connection-error').hidden = online || updateInProgress();
     updateControls();
@@ -324,7 +324,7 @@
     }
     const claude = state.tools.claude || {};
     $('claude-login').hidden = claude.available !== true || claude.authenticated === true;
-    if (claude.available === true && claude.authenticated === false && !claude.message) $('claude-message').textContent = 'Claude 앱 로그인과 중계용 Code 로그인은 별도입니다.';
+    if (claude.available === true && claude.authenticated === false && !claude.message) $('claude-message').textContent = 'Claude 앱 로그인과 조박사가 쓰는 Claude Code 로그인은 별도입니다.';
     updateControls();
   }
   function toolsReady() { return ['codex', 'claude'].every(name => state.tools && state.tools[name] && state.tools[name].available === true && state.tools[name].authenticated === true); }
@@ -573,7 +573,7 @@
     $('claude-login').disabled = state.loggingIn || state.diagnosing || state.requestBusy || running || !state.online;
     $('claude-login').textContent = state.loggingIn ? '로그인 화면 여는 중…' : 'Claude 로그인 ↗';
     $('diagnose').lastChild.textContent = state.diagnosing ? '확인 중…' : '다시 확인';
-    $('start-hint').textContent = running ? '진행 중인 요청이 끝나면 다음 요청을 시작할 수 있습니다.' : state.diagnosing ? '설치와 로그인 상태를 다시 확인하고 있습니다.' : !state.online ? '중계 프로그램 연결을 확인하고 있습니다.' : !modelSettingsReady() ? '위에서 두 AI의 모델 설정을 확인해주세요.' : !readyProject ? '프로젝트 설정을 저장하고 선택한 뒤 시작해주세요.' : !toolsReady() ? '두 도구가 모두 연결되면 협업을 시작할 수 있습니다.' : state.mode === 'question' ? '프로젝트 설정 없이 바로 질문할 수 있습니다.' : `「${selectedProject().name}」의 원본과 기준으로 작업합니다.`;
+    $('start-hint').textContent = running ? '진행 중인 요청이 끝나면 다음 요청을 시작할 수 있습니다.' : state.diagnosing ? '설치와 로그인 상태를 다시 확인하고 있습니다.' : !state.online ? '조박사 연결을 확인하고 있습니다.' : !modelSettingsReady() ? '위에서 두 AI의 모델 설정을 확인해주세요.' : !readyProject ? '프로젝트 설정을 저장하고 선택한 뒤 시작해주세요.' : !toolsReady() ? '두 도구가 모두 연결되면 협업을 시작할 수 있습니다.' : state.mode === 'question' ? '프로젝트 설정 없이 바로 질문할 수 있습니다.' : `「${selectedProject().name}」의 원본과 기준으로 작업합니다.`;
     const action = state.mode === 'question' ? '질문 보내기' : goal ? '목표 작업 시작' : '프로젝트 작업 시작';
     $('start').setAttribute('aria-label', action);
     $('start').title = `${action} (Enter)`;
@@ -1163,7 +1163,7 @@
       appUpdate.version = response.appVersion || appUpdate.version;
       appUpdate.bridgeRoot = response.bridgeRoot || appUpdate.bridgeRoot;
       appUpdate.serverUpdating = response.updating === true;
-      $('working-location').textContent = response.bridgeRoot ? '중계 프로그램: ' + response.bridgeRoot : '중계 프로그램 위치 확인 중';
+      $('working-location').textContent = response.bridgeRoot ? '조박사 위치: ' + response.bridgeRoot : '조박사 위치 확인 중';
       $('working-location').title = response.bridgeRoot || '';
       state.activeRun = response.activeRun && typeof response.activeRun === 'object' ? response.activeRun : response.activeRun ? { id: response.activeRun, status: 'running' } : null;
       if (state.activeRun && isActive(state.activeRun)) switchMode(state.activeRun.mode === 'question' ? 'question' : 'project', true);
@@ -1317,7 +1317,7 @@
     $('room-delete').disabled = running || room.busy;
     $('room-access').disabled = $('room-link-apply').disabled = running || room.busy;
     for (const button of document.querySelectorAll('#room-surface [data-idle-only]')) button.disabled = running || room.busy || elsewhere;
-    $('room-hint').textContent = !state.online ? '중계 프로그램 연결을 확인하고 있습니다.' : !toolsReady() ? '왼쪽 연결 상태에서 두 AI의 로그인을 확인해주세요.' : !modelSettingsReady() ? '두 AI의 모델 설정을 확인해주세요.' : elsewhere ? '다른 작업이나 대화가 끝나면 보낼 수 있습니다.' : '@Claude나 @GPT를 쓰면 먼저 답할 AI를 정할 수 있습니다.';
+    $('room-hint').textContent = !state.online ? '조박사 연결을 확인하고 있습니다.' : !toolsReady() ? '왼쪽 연결 상태에서 두 AI의 로그인을 확인해주세요.' : !modelSettingsReady() ? '두 AI의 모델 설정을 확인해주세요.' : elsewhere ? '다른 작업이나 대화가 끝나면 보낼 수 있습니다.' : '@Claude나 @GPT를 쓰면 먼저 답할 AI를 정할 수 있습니다.';
     const last = data && data.messages.findLast(message => message.from === 'claude' || message.from === 'codex'), pending = data && data.messages.some(message => message.kind === 'command' && message.status === 'pending'), command = running && data.messages.findLast(message => message.kind === 'command' && message.status === 'running'), task = data && currentRoomTask(data), waitingPlan = Boolean(data && !running && planWaiting(data)), upNext = data && (data.next || task && task.owner), paused = Boolean(data && !running && !waitingPlan && upNext);
     $('method-field').hidden = room.view === 'room' && Boolean(room.id);
     $('room-status').hidden = !running && !paused && !waitingPlan;
@@ -1516,7 +1516,7 @@
     if (data) {
       $('room-title').textContent = data.title;
       const usage = data.usage && data.usage.totalTokens;
-      $('room-meta').textContent = [data.projectName ? `${data.projectName} 폴더 ${data.canWrite ? '수정 가능' : '읽기 전용'}` : '', usage ? `누적 ${tokenNumber(usage)} 토큰` : '', data.persistenceWarning].filter(Boolean).join(' · ');
+      $('room-meta').textContent = [data.importedFrom ? `${data.importedFrom}에서 가져옴` : '', data.projectName ? `${data.projectName} 폴더 ${data.canWrite ? '수정 가능' : '읽기 전용'}` : '', usage ? `누적 ${tokenNumber(usage)} 토큰` : '', data.persistenceWarning].filter(Boolean).join(' · ');
       $('room-meta').title = data.workDir || '';
     }
     renderRoomPanel(); renderRoomPlan();
@@ -1821,6 +1821,56 @@
     } catch (error) { cloneError(error.message); }
     finally { state.projectBusy = false; $('clone-status').hidden = true; updateControls(); void refresh(); }
   });
+  // Earlier conversations from Claude Code and Codex on this PC
+  const sessionTools = { claude: 'Claude Code', codex: 'Codex' };
+  const sessions = { list: [], busy: false };
+  function sessionError(message) { $('session-error').textContent = message || ''; $('session-error').hidden = !message; }
+  function chosenSession() { const key = $('session-list').querySelector('input:checked')?.value; return sessions.list.find(item => item.tool + ':' + item.id === key); }
+  function showSession() {
+    const item = chosenSession(), folder = item && item.folder;
+    $('session-start').disabled = !item || sessions.busy;
+    $('session-room').hidden = !item || !item.roomId;
+    $('session-folder').hidden = !folder; $('session-path').textContent = folder || '';
+    $('session-link').checked = Boolean(folder); $('session-access').checked = false; $('session-access-field').hidden = !folder;
+    if (item) $('session-status').textContent = folder ? '' : '이 대화의 폴더는 연결할 수 없어 대화만 가져옵니다.';
+  }
+  function renderSessions() {
+    const term = $('session-search').value.trim().toLowerCase();
+    const found = sessions.list.filter(item => `${item.title}\n${item.cwd}`.toLowerCase().includes(term));
+    $('session-list').replaceChildren(...found.map(item => {
+      const label = roomElement('label', 'session-item'), radio = roomElement('input'), text = roomElement('span');
+      radio.type = 'radio'; radio.name = 'session'; radio.value = item.tool + ':' + item.id;
+      const tool = roomElement('b', '', sessionTools[item.tool]); tool.dataset.tool = item.tool;
+      const meta = roomElement('small'); meta.append(tool, [' ', item.cwd.split(/[\\/]/).filter(Boolean).at(-1), timeLabel(item.updatedAt, true), item.roomId ? '가져온 적 있음' : ''].filter(Boolean).join(' · '));
+      text.append(item.title, meta); label.title = item.cwd; label.append(radio, text); return label;
+    }));
+    showSession();
+    $('session-status').textContent = found.length ? '' : sessions.list.length ? '검색한 대화가 없습니다.' : '이 PC에서 가져올 대화를 찾지 못했습니다.';
+  }
+  $('session-open').addEventListener('click', async () => {
+    closeMobileSidebar(); sessions.list = []; $('session-search').value = ''; sessionError(''); renderSessions();
+    $('session-status').textContent = '대화 목록을 읽고 있습니다.';
+    $('session-dialog').showModal();
+    try {
+      const response = await api('/api/sessions', undefined, 'GET', 90000);
+      sessions.list = response.sessions; renderSessions(); sessionError(response.warnings.join('\n'));
+    } catch (error) { $('session-status').textContent = ''; sessionError(error.message); }
+  });
+  $('session-search').addEventListener('input', renderSessions);
+  $('session-search').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+  $('session-list').addEventListener('change', showSession);
+  $('session-link').addEventListener('change', () => { $('session-access-field').hidden = !$('session-link').checked; $('session-access').checked = false; });
+  function openSessionRoom(id) { $('session-dialog').close(); if (room.view !== 'room') setView('room'); openRoom(id); }
+  $('session-room').addEventListener('click', () => openSessionRoom(chosenSession().roomId));
+  $('session-form').addEventListener('submit', async event => {
+    event.preventDefault(); const item = chosenSession(); if (!item || sessions.busy) return;
+    sessions.busy = true; $('session-start').disabled = true; sessionError(''); $('session-status').textContent = '대화를 가져오고 있습니다.';
+    try {
+      const { roomId } = await api('/api/sessions/import', { tool: item.tool, id: item.id, link: $('session-link').checked, access: $('session-access').checked ? 'write' : 'read' }, 'POST', 90000);
+      openSessionRoom(roomId); void refresh();
+    } catch (error) { $('session-status').textContent = ''; sessionError(error.message); }
+    finally { sessions.busy = false; $('session-start').disabled = !chosenSession(); }
+  });
   const desktop = matchMedia('(min-width: 1200px)');
   room.panelOpen = desktop.matches;
   function closeOverlay() {
@@ -2039,7 +2089,7 @@
   $('download-answer').addEventListener('click', () => {
     const text = state.run && state.run.result && state.run.result.answer; if (!text) return;
     const url = URL.createObjectURL(new Blob([String(text)], { type: 'text/markdown;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'AI-Collaboration-answer.md'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const link = document.createElement('a'); link.href = url; link.download = '조박사-답변.md'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   restoreUpdateDrafts(); setMobileSidebar(false);

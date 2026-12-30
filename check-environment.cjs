@@ -64,7 +64,7 @@ async function main() {
   const report=await check(tools);
   if(process.argv.includes('--json'))console.log(JSON.stringify(report,null,2));
   else {
-    console.log('\nGPT · Claude 협업툴 | 다른 PC 환경 확인\n');
+    console.log('\n조박사 (GPT · Claude 협업) | 다른 PC 환경 확인\n');
     console.log((report.nodeSupported?'[정상] ':'[확인 필요] ')+'Node.js '+report.node+(report.nodeSupported?'':' · Node.js 22 이상 LTS를 설치해주세요.'));
     for(const item of report.tools){
       console.log('\n['+(item.installed&&item.compatible&&item.authenticated?'준비 완료':'확인 필요')+'] '+(item.tool==='codex'?'Codex':'Claude Code'));
@@ -72,7 +72,7 @@ async function main() {
       console.log('  '+item.message);
       if(item.missingFlags?.length)console.log('  확인되지 않은 옵션: '+item.missingFlags.join(', '));
     }
-    console.log('\n'+(report.ready?'다음: 협업툴-시작-gpt.cmd를 실행하세요.':'설치: 처음시작하기-gpt.txt를 참고하세요. 로그인: 도구로그인-gpt.cmd를 실행하세요.'));
+    console.log('\n'+(report.ready?'다음: 조박사-시작.cmd(없으면 협업툴-시작-gpt.cmd)를 실행하세요.':'설치: 처음시작하기-gpt.txt를 참고하세요. 로그인: 도구로그인-gpt.cmd를 실행하세요.'));
     console.log('이 확인 과정은 모델 답변을 요청하지 않습니다.\n');
   }
   if(!report.ready)process.exitCode=1;

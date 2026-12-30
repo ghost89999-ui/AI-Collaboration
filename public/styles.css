@@ -281,6 +281,8 @@ body[data-mode="question"] .request-project { display: none; }
 body.sidebar-collapsed .app-shell { grid-template-columns: minmax(0,1fr); }
 body.sidebar-collapsed .sidebar { display: none; }
 body.sidebar-collapsed #sidebar-toggle { display: inline-flex; }
+/* The open sidebar already shows the app's name. */
+@media (min-width: 901px) { body:not(.sidebar-collapsed) .brand > div { display: none; } }
 @media (max-width: 1100px) {
   :root { --sidebar-width: 230px; }
   .app-header { padding-inline: 24px; }
@@ -553,7 +555,8 @@ body.sidebar-collapsed #sidebar-toggle { display: inline-flex; }
 @media(max-width:600px) { .path-browser { padding: 16px; } .path-browser-location { flex-wrap: wrap; } .path-browser-location input { flex-basis:100%; } }
 
 /* Conversation rooms */
-.room-surface { flex-direction: row; --claude: #b4633d; --gpt: #28784f; }
+:is(.room-surface, .session-dialog) { --claude: #b4633d; --gpt: #28784f; }
+.room-surface { flex-direction: row; }
 .room-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: var(--content-width); margin: 0 auto; padding: 8px 28px; }
 .room-heading { min-width: 0; }
 .room-heading h1 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -708,3 +711,23 @@ body.sidebar-collapsed #sidebar-toggle { display: inline-flex; }
 .git-commit { margin-top: 5px; color: var(--muted); }
 #method { max-width: 170px; }
 @media (max-width: 600px) { .room-plan { width: calc(100% - 32px); } }
+
+/* Earlier conversations copied from Claude Code and Codex. */
+#new-room { margin-bottom: 0; }
+.session-dialog { width: min(560px, 94vw); max-height: 92dvh; overflow-y: auto; }
+.session-dialog form { gap: 12px; }
+.session-dialog .muted, .session-dialog small { font-size: 12px; color: var(--muted); }
+.session-dialog #session-search { width: 100%; margin: 0; padding: 9px 11px; }
+.session-dialog #session-status:empty, .session-list:empty { display: none; }
+.session-dialog small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.session-dialog .room-check { align-items: flex-start; }
+.session-dialog .room-check:first-child { margin-top: 0; }
+.session-list { max-height: min(340px, 38dvh); overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.session-dialog .session-item { align-items: flex-start; padding: 8px 9px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.session-item:hover { background: var(--hover); }
+.session-item:has(input:checked) { background: var(--selected); }
+.session-dialog .session-item input { flex: none; margin: 4px 0 0; padding: 0; }
+.session-item b { font-weight: 600; }
+.session-item b[data-tool="claude"] { color: var(--claude); }
+.session-item b[data-tool="codex"] { color: var(--gpt); }
+.room-notice { white-space: pre-line; }

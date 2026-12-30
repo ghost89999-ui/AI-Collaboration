@@ -9,6 +9,21 @@ const print = value => process.stdout.write(JSON.stringify(value)+'\n');
 if (args.includes('--version')) console.log('mock 1.0.0');
 else if (args[0] === 'login') console.log('Logged in using ChatGPT');
 else if (args[0] === 'auth') print({loggedIn:true,authMethod:'claude.ai',email:'mock@example.invalid',subscriptionType:'pro'});
+else if (args[0] === 'app-server') {
+  // The part of the Codex app-server protocol the app uses, answered from a fixture file. Turns come one per page.
+  const threads = JSON.parse(fs.readFileSync(process.env.MOCK_CODEX_THREADS,'utf8'));
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+    const {id,method,params} = JSON.parse(line);
+    if (id === undefined) return;
+    const {turns,old,...thread} = threads.find(item=>item.id === params.threadId) || {};
+    const page = Number(params.cursor || 0);
+    if (method === 'initialize') print({id,result:{}});
+    else if (method === 'thread/list') print({id,result:{data:threads.map(({turns,old,...item})=>item),nextCursor:null}});
+    else if (method === 'thread/read' && thread.id) print({id,result:{thread:{...thread,turns:params.includeTurns ? turns : []}}});
+    else if (method === 'thread/turns/list' && !old) print({id,result:{data:[turns[page]],nextCursor:turns[page+1] ? String(page+1) : null}});
+    else print({id,error:{code:-32600,message:'thread not loaded'}});
+  });
+}
 else {
   const prompt = fs.readFileSync(0,'utf8');
   if (process.env.MOCK_LOG) fs.appendFileSync(process.env.MOCK_LOG,JSON.stringify({provider,args,cwd:process.cwd(),prompt})+'\n');

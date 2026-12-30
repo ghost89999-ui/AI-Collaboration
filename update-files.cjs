@@ -17,6 +17,7 @@ const UPDATE_FILES = Object.freeze([
 // Keep the launch and recovery code available during an interrupted update.
 const INSTALL_ONLY_FILES = Object.freeze([
   'start-gpt.ps1', 'stop-gpt.ps1', 'update-files.cjs', 'update-worker.cjs', 'update-config.json',
+  '조박사-시작.cmd', '조박사-종료.cmd',
 ]);
 
 function updatePaths(root, runtime) {

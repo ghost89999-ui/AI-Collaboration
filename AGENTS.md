@@ -1,4 +1,4 @@
-# Generic GPT–Claude Collaboration Bridge
+# 조박사 — GPT–Claude collaboration
 
 - This folder is the sole active application source and installation. Keep it portable: paths are relative to `__dirname` / `$PSScriptRoot`, never a fixed client project or product name.
 - `server.cjs` orchestrates installed Codex CLI and Claude Code. `project-store.cjs` owns optional per-project settings. `public/` is the browser interface.
@@ -8,6 +8,8 @@
 - In Git rooms nothing is edited until the user approves the task split. Tasks run one at a time, and a commit needs approval from the AI that did not last edit each file, or an explicit user commit. Commit only files changed in that room, hold back likely secret files, and never report a commit as tested unless a command result shows it.
 - Pushing happens only on the user's click, only to the room's own branch, and never by force. Do not store tokens; use the PC's Git login. AI turns may not change `.git` configuration or hooks; the app restores them and stops.
 - Each changing step stores file contents by hash in `rooms/<id>/files/` for comparison and undo. Undo checks every file first and writes nothing if any file changed afterwards. A shared-memo edit by the user wins over an AI update from the same turn.
+- The app is called 조박사. Keep the repository name, the `application` id, the browser storage keys and every `UPDATE_FILES` name (including `협업툴-시작-gpt.cmd` and `협업툴-종료-gpt.cmd`), because installed copies update through them. `조박사-시작.cmd` and `조박사-종료.cmd` are extra launchers for the same scripts.
+- Earlier Claude Code and Codex conversations can be copied into an idle room. Claude Code is read from its session files and Codex through its own `app-server`; the originals are never changed and importing makes no model call. The browser sends a tool and a session id, never a path. Copy only what the user and the AI wrote plus edited file names, and say in the room what is missing. Test mode reads only `claude-config` in its own runtime folder.
 - Installed updaters accept only the exact `UPDATE_FILES` list, so new runtime code goes into existing files. Adding a runtime file breaks in-app updates for current installations.
 - Run `node --test tests/room.test.cjs` after changing rooms. It uses mock CLIs and makes no model calls.
 - General questions remain a separate mode. They require no project, work folder, latest source or rules files. Do not import selected project paths, criteria or other projects' instructions into question prompts.
@@ -22,7 +24,7 @@
 - For project work, model approval alone is code review. Without configured execution verification, explicitly report `needs_review` / execution unverified. Do not claim browser or numerical validation from generic command success.
 - HTML output is downloaded, then opened locally; do not execute generated HTML under the bridge's application origin. Render answer text without executing model-supplied HTML.
 - `runs/` stores generic jobs, including question draft/review/final records. `_archive/` contains preserved historical material and is never loaded as an active project. Do not delete its contents unless the user explicitly requests it.
-- Start with `협업툴-시작-gpt.cmd`, stop with `협업툴-종료-gpt.cmd`. PowerShell helpers support relocation and validate process ownership. The user should not edit JSON to choose a project or ask a question.
+- Start with `조박사-시작.cmd`, stop with `조박사-종료.cmd`; the older `협업툴-*-gpt.cmd` names do the same. PowerShell helpers support relocation and validate process ownership. The user should not edit JSON to choose a project or ask a question.
 - Connection cards show only sanitized email, subscription label and usage attribution from the actual CLI authentication. Never expose tokens, API keys or complete credential payloads. Unknown identity/plan stays explicit; logged-out/API states must not reuse stale subscription details. Test mode must never read real local credentials.
 - Project editor drafts may remain open across mode switches. The editor opens in a dialog, and closing it keeps unsaved input. Editing a project must not lock general questions; only active work or in-flight mutations lock mode switching.
 - Model and reasoning-effort selections are per-run inputs. Validate them against the displayed catalog and freeze them for every phase of the run; never change the user's global CLI profile to implement these controls.

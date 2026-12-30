@@ -157,7 +157,7 @@ function projectAnswer(run, writerText) {
     needs_changes: '이번 작업은 종료됐으며 수정하거나 확인할 사항이 남았습니다.',
     failed: '오류로 작업이 종료됐습니다. 완료된 결과로 취급하지 마세요.',
     stopped: '요청에 따라 작업을 중단했습니다.',
-    interrupted: '중계 프로그램 종료로 작업이 중단됐습니다.',
+    interrupted: '조박사가 종료되어 작업이 중단됐습니다.',
   };
   const lines = [titles[run.status] || '작업 결과를 확인해 주세요.'];
   if (writerText?.trim()) lines.push('\n## 작업 내용\n'+writerText.trim());

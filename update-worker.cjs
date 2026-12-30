@@ -62,11 +62,11 @@ function startApp(transaction) {
 async function startAndVerify(transaction, version) {
   const child = startApp(transaction);
   try {
-    if (!child.pid) throw new Error('협업툴을 다시 시작할 수 없습니다.');
+    if (!child.pid) throw new Error('조박사를 다시 시작할 수 없습니다.');
     transaction.childPid = child.pid;
     saveTransaction(paths, transaction);
     const ready = await waitUntil(async () => {
-      if (!alive(child.pid)) throw new Error('협업툴이 시작되지 않았습니다.');
+      if (!alive(child.pid)) throw new Error('조박사가 시작되지 않았습니다.');
       return appReady(transaction, version, child.pid);
     }, 12000);
     if (!ready) throw new Error('새 버전이 정상적으로 시작되지 않았습니다.');
@@ -89,7 +89,7 @@ async function apply(id) {
   if (!transaction || transaction.id !== id) throw new Error('시작할 업데이트가 없습니다.');
   validateTransaction(transaction);
   if (!await waitUntil(() => !alive(transaction.parentPid), 12000)) {
-    throw new Error('협업툴이 아직 종료 중입니다.');
+    throw new Error('조박사가 아직 종료 중입니다.');
   }
   transaction = readTransaction(paths);
   if (!transaction || transaction.id !== id || transaction.workerPid !== process.pid ||
@@ -124,7 +124,7 @@ async function recover() {
       recordResult(transaction, transaction.phase === 'switching' ? 'current' : 'failed', expected);
       return;
     }
-    if (alive(transaction.childPid)) throw new Error('협업툴이 시작 중입니다. 잠시 뒤 다시 열어 주세요.');
+    if (alive(transaction.childPid)) throw new Error('조박사가 시작 중입니다. 잠시 뒤 다시 열어 주세요.');
     replaceProgram(paths, transaction, 'previous');
   }
   recordResult(transaction, 'failed', transaction.version);
@@ -134,6 +134,6 @@ const [command, id] = process.argv.slice(2);
 const job = command === '--apply' ? apply(id) : command === '--recover' ? recover() :
   Promise.reject(new Error('업데이트 실행 방식을 확인할 수 없습니다.'));
 job.catch(() => {
-  console.error('업데이트를 완료하지 못했습니다. 잠시 뒤 협업툴 시작 파일을 다시 실행해 주세요.');
+  console.error('업데이트를 완료하지 못했습니다. 잠시 뒤 조박사 시작 파일을 다시 실행해 주세요.');
   process.exitCode = 1;
 });

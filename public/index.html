@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="일반 질문부터 파일 작업까지 GPT와 Claude가 답변하고 검토하는 로컬 협업 도구">
+  <meta name="description" content="조박사 — GPT와 Claude가 한 대화방에서 함께 일하는 로컬 협업 도구">
   <link rel="icon" href="data:,">
-  <title>AI Collaboration · Codex × Claude</title>
+  <title>조박사 · GPT × Claude</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -14,6 +14,7 @@
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M15 4l5 5M10 14l-1 5 5-1L22 10a2.1 2.1 0 0 0-5-5Z"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a7.5 7.5 0 0 1 12.3-2L20 8M4 16l2.2 3A7.5 7.5 0 0 0 18.5 17"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></symbol>
@@ -28,8 +29,9 @@
   <div class="app-shell">
     <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="왼쪽 메뉴 닫기" hidden></button>
     <aside id="app-sidebar" class="sidebar" aria-label="대화방과 프로젝트">
-      <div class="sidebar-heading"><span class="wordmark" aria-label="AI Collaboration">ac.</span><button id="sidebar-close" class="icon-button" type="button" aria-label="왼쪽 메뉴 접기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true" ><use href="#i-panel"></use></svg></button></div>
+      <div class="sidebar-heading"><span class="wordmark">조박사</span><button id="sidebar-close" class="icon-button" type="button" aria-label="왼쪽 메뉴 접기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true" ><use href="#i-panel"></use></svg></button></div>
       <button id="new-room" class="sidebar-new" type="button"><svg aria-hidden="true"><use href="#i-pen"></use></svg><span>새 대화</span></button>
+      <button id="session-open" class="sidebar-new" type="button"><svg aria-hidden="true"><use href="#i-import"></use></svg><span>이전 대화 가져오기</span></button>
       <div class="sidebar-scroll">
         <section class="room-list-card" aria-labelledby="room-list-title"><div class="section-heading"><h2 id="room-list-title">대화방</h2><span id="room-count" class="count">0</span></div>
           <input type="search" id="room-search" class="history-project" placeholder="제목 또는 내용 검색" aria-label="대화 검색" maxlength="120">
@@ -49,7 +51,7 @@
     </aside>
     <main class="main-panel">
       <header class="app-header">
-        <div class="brand"><button id="sidebar-toggle" class="icon-button" type="button" aria-label="왼쪽 메뉴 열기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true"><use href="#i-panel"></use></svg></button><div><div class="brand-name">AI Collaboration</div><p>GPT × Claude</p></div></div>
+        <div class="brand"><button id="sidebar-toggle" class="icon-button" type="button" aria-label="왼쪽 메뉴 열기" aria-controls="app-sidebar" aria-expanded="true"><svg aria-hidden="true"><use href="#i-panel"></use></svg></button><div><div class="brand-name">조박사</div><p>GPT × Claude</p></div></div>
         <div class="header-status">
           <details id="app-update" class="app-update">
             <summary><span id="app-version">버전 확인 중</span><span id="app-update-badge" class="app-update-badge" hidden></span></summary>
@@ -221,7 +223,7 @@
                   <details id="model-help" class="model-help"><summary aria-label="모델 선택 안내"><svg aria-hidden="true"><use href="#i-info"></use></svg></summary><div class="model-popover"><div class="model-controls-note"><span id="model-settings-hint" role="status">모델 목록을 확인하고 있습니다.</span><button id="reload-models" class="text-link" type="button" hidden>목록 다시 확인</button></div><p id="model-availability-note" class="model-availability-note">설치된 도구가 제공한 모델·버전과 지원 강도를 표시합니다. 계정에 따라 사용 가능 여부가 달라질 수 있습니다.</p></div></details>
                 </section>
                 <div id="rounds-row" class="rounds-row"><label id="rounds-label" for="rounds">상호 검토 횟수</label><div class="select-wrap"><select id="rounds" name="rounds"><option value="1" selected>1회 · 기본</option><option value="2">2회</option><option value="3">3회</option></select><svg aria-hidden="true" ><use href="#i-chevron"></use></svg></div></div>
-                <details id="composer-options" class="composer-options"><summary aria-label="입력 설정과 안내"><svg aria-hidden="true" ><use href="#i-options"></use></svg><span id="composer-options-summary" class="sr-only">입력 설정과 안내</span></summary><div class="options-panel"><p id="task-hint" class="field-hint">질문과 원하는 답변 형식만 적어주세요.</p><p id="rounds-hint" class="field-hint">GPT 초안 → Claude 검토 → GPT 최종 답변</p><label id="readonly-wrap" class="readonly-toggle" hidden><input id="read-only" type="checkbox"><span>현재 결과 검토만 실행<small>프로젝트 파일을 수정하지 않고 검토합니다.</small></span></label><details id="project-rules-details" class="rules" hidden><summary>현재 프로젝트에 전달되는 기준</summary><div id="current-rules" class="current-rules">프로젝트를 선택해주세요.</div></details><p class="workspace-info"><span id="privacy-note">입력한 질문은 두 모델의 답변과 검토에 사용됩니다.</span><br><span id="working-location">중계 프로그램 위치 확인 중</span><span id="project-footer" hidden><br><strong id="baseline-info">프로젝트 선택 전</strong><br><a id="baseline-preview" target="_blank" rel="noopener" hidden>최신 원본 보기 ↗</a></span></p></div></details>
+                <details id="composer-options" class="composer-options"><summary aria-label="입력 설정과 안내"><svg aria-hidden="true" ><use href="#i-options"></use></svg><span id="composer-options-summary" class="sr-only">입력 설정과 안내</span></summary><div class="options-panel"><p id="task-hint" class="field-hint">질문과 원하는 답변 형식만 적어주세요.</p><p id="rounds-hint" class="field-hint">GPT 초안 → Claude 검토 → GPT 최종 답변</p><label id="readonly-wrap" class="readonly-toggle" hidden><input id="read-only" type="checkbox"><span>현재 결과 검토만 실행<small>프로젝트 파일을 수정하지 않고 검토합니다.</small></span></label><details id="project-rules-details" class="rules" hidden><summary>현재 프로젝트에 전달되는 기준</summary><div id="current-rules" class="current-rules">프로젝트를 선택해주세요.</div></details><p class="workspace-info"><span id="privacy-note">입력한 질문은 두 모델의 답변과 검토에 사용됩니다.</span><br><span id="working-location">조박사 위치 확인 중</span><span id="project-footer" hidden><br><strong id="baseline-info">프로젝트 선택 전</strong><br><a id="baseline-preview" target="_blank" rel="noopener" hidden>최신 원본 보기 ↗</a></span></p></div></details>
                 <div class="action-row"><button id="stop" class="button button-stop icon-button" type="button" aria-label="진행 중인 요청 중단" disabled><svg aria-hidden="true" ><use href="#i-stop"></use></svg><span class="sr-only">중단</span></button><button id="start" class="button button-primary send-button" type="submit" aria-label="협업 시작" disabled><svg aria-hidden="true" ><use href="#i-arrow"></use></svg><span class="sr-only">협업 시작</span></button></div>
               </div>
             </div>
@@ -263,7 +265,19 @@
     <p class="muted">이 PC에 설정된 Git 로그인을 사용합니다. 비공개 저장소는 Git 로그인 창이 열릴 수 있습니다.</p>
     <p id="clone-status" role="status" hidden></p><div id="clone-error" class="inline-error" role="alert" hidden></div>
     <footer><button id="clone-cancel" type="button" class="button button-quiet">닫기</button><button id="clone-start" class="button button-primary">받기</button></footer></form></dialog>
+  <dialog id="session-dialog" class="room-dialog session-dialog" aria-labelledby="session-title"><form id="session-form"><h2 id="session-title">이전 대화 가져오기</h2>
+    <p class="muted">이 PC의 Claude Code와 Codex에서 나눈 대화를 복사해 두 AI와 이어갑니다. 원래 대화는 바뀌지 않습니다. 웹이나 휴대폰 앱에서 나눈 대화는 이 PC에 저장되지 않아 나오지 않습니다.</p>
+    <input type="search" id="session-search" placeholder="제목 또는 폴더 검색" aria-label="가져올 대화 검색" maxlength="120">
+    <div id="session-list" class="session-list" role="radiogroup" aria-label="가져올 대화"></div>
+    <p id="session-status" class="muted" role="status"></p>
+    <div id="session-folder" hidden>
+      <label class="room-check"><input type="checkbox" id="session-link"><span>대화하던 폴더도 연결<small id="session-path"></small></span></label>
+      <label id="session-access-field" class="room-check"><input type="checkbox" id="session-access"><span>두 AI가 이 폴더의 파일을 수정할 수 있음</span></label>
+    </div>
+    <p class="muted">가져온 뒤 메시지를 보내면 이 대화 내용이 GPT와 Claude 모두에게 전달됩니다.</p>
+    <div id="session-error" class="inline-error" role="alert" hidden></div>
+    <footer><button id="session-room" type="button" class="button button-quiet" hidden>전에 가져온 대화 열기</button><button type="button" class="button button-secondary" data-close>닫기</button><button id="session-start" class="button button-primary" disabled>가져오기</button></footer></form></dialog>
   <dialog id="path-browser" class="path-browser" aria-labelledby="path-browser-title"><form id="path-browser-form"><div class="section-heading"><h2 id="path-browser-title">폴더 선택</h2><button id="path-browser-close" class="button button-secondary" type="button" aria-label="경로 선택 닫기">닫기</button></div><p class="field-hint">폴더를 열어 이동한 뒤 선택하세요. 작업 파일의 내용은 열지 않습니다.</p><div id="path-browser-roots" class="path-browser-roots"></div><div class="path-browser-location"><input id="path-browser-location" aria-label="찾아볼 폴더 경로" autocomplete="off"><button class="button button-secondary" type="submit">이동</button><button id="path-browser-up" class="button button-secondary" type="button">상위 폴더</button></div><p id="path-browser-message" class="field-hint" role="status"></p><div id="path-browser-entries" class="path-browser-entries" aria-label="폴더와 파일 목록"></div><p id="path-browser-selected" class="field-hint result-path"></p><div class="path-browser-footer"><button id="path-browser-cancel" class="button button-secondary" type="button">취소</button><button id="path-browser-select" class="button button-primary" type="button">이 폴더 선택</button></div></form></dialog>
-  <div id="connection-error" class="connection-error" role="status" hidden>중계 프로그램과 연결이 끊겼습니다. 다시 연결하는 중입니다.</div>
+  <div id="connection-error" class="connection-error" role="status" hidden>조박사와 연결이 끊겼습니다. 다시 연결하는 중입니다.</div>
 </body>
 </html>
